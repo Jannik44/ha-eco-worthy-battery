@@ -1,0 +1,22 @@
+configuration:
+  batteries:
+    name: Akkus
+    description: MAC-Adresse und optional Name je Akku. Leer lassen, um alle „ECO-WORTHY …“-Akkus in Reichweite automatisch zu finden
+  pack:
+    name: Akkupack
+    description: none = nur einzelne Akkus, series = in Reihe (z. B. 2 × 12 V = 24 V), parallel = parallel geschaltet
+  adapter:
+    name: Bluetooth-Adapter
+    description: BlueZ-Adapter des Hosts, normalerweise hci0
+  scan_interval:
+    name: Abfrageintervall (s)
+    description: Wie oft die Akkus abgefragt werden
+  mqtt_host:
+    name: MQTT Host (optional)
+    description: Leer lassen, um den MQTT-Dienst von Home Assistant (Mosquitto) automatisch zu nutzen
+  mqtt_port:
+    name: MQTT Port (optional)
+  mqtt_user:
+    name: MQTT Benutzer (optional)
+  mqtt_password:
+    name: MQTT Passwort (optional)

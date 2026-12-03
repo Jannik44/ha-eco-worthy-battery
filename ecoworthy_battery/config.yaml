@@ -1,0 +1,32 @@
+name: ECO-WORTHY Battery
+version: "1.0.0"
+slug: ecoworthy_battery
+description: Liest Ladestand, Spannung, Strom, Zellspannungen und Temperaturen von ECO-WORTHY LiFePO4-Akkus per Bluetooth aus
+url: https://github.com/Jannik44/ha-eco-worthy-battery
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+host_dbus: true
+services:
+  - mqtt:want
+options:
+  batteries: []
+  pack: none
+  adapter: hci0
+  scan_interval: 30
+schema:
+  batteries:
+    - mac: match(^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$)
+      name: str?
+  pack: list(none|series|parallel)
+  adapter: str
+  scan_interval: int(10,86400)
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_user: str?
+  mqtt_password: password?

@@ -1,0 +1,22 @@
+configuration:
+  batteries:
+    name: Batteries
+    description: MAC address and optional name per battery. Leave empty to find all "ECO-WORTHY …" batteries in range automatically
+  pack:
+    name: Battery pack
+    description: none = individual batteries only, series = wired in series (e.g. 2 × 12 V = 24 V), parallel = wired in parallel
+  adapter:
+    name: Bluetooth adapter
+    description: BlueZ adapter of the host, usually hci0
+  scan_interval:
+    name: Scan interval (s)
+    description: How often the batteries are polled
+  mqtt_host:
+    name: MQTT host (optional)
+    description: Leave empty to use Home Assistant's MQTT service (Mosquitto) automatically
+  mqtt_port:
+    name: MQTT port (optional)
+  mqtt_user:
+    name: MQTT user (optional)
+  mqtt_password:
+    name: MQTT password (optional)
