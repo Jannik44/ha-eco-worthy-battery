@@ -4,8 +4,8 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.1.0-blue)
-![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64%20%7C%20armv7-informational)
+![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
 ![MQTT Discovery](https://img.shields.io/badge/MQTT-Discovery-660066?logo=mqtt&logoColor=white)
@@ -162,7 +162,7 @@ If a battery can't be reached, the last values are kept; after 5 minutes without
 | `Akku … nicht gefunden` | Out of range, or the ECO-WORTHY app / another integration is connected (only **one** connection at a time) |
 | `Verbindung fehlgeschlagen` | Weak signal – move the adapter closer or use a USB adapter on an extension cable |
 | `keine gültigen Daten vom BMS empfangen` | Connected, but the BMS didn't send – usually also a range problem |
-| `Kein MQTT verfügbar … REST-API` | No Mosquitto found, REST fallback active |
+| `Kein MQTT verfügbar … Service not enabled` | Mosquitto runs but isn't registered with the Supervisor – restart the **Mosquitto broker** app. The add-on retries for 2 minutes, then uses the REST API and switches to MQTT by itself once it's available (checked every 5 minutes) |
 
 ## 🛠️ Development
 
@@ -171,6 +171,8 @@ Read the batteries once on any Linux machine with BlueZ (without Home Assistant)
 ```bash
 cd ecoworthy_battery/app && go run . -once -options /dev/null
 ```
+
+Without a battery in reach (or while Home Assistant is using it): `-simulate` generates two simulated batteries.
 
 Useful flags: `-mac C1:06:0D:2E:3D:7E,C0:D1:1F:F5:9B:3B`, `-pack series`, `-adapter hci1`, `-json`, `-debug` (raw frames).
 Without `-once` it runs like the add-on, e.g. `-mode live -interval 4 -state /tmp/counters.json` with an options file that sets `mqtt_host`.

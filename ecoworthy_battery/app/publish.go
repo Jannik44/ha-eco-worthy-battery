@@ -105,12 +105,20 @@ func availTopic(d Device) string           { return baseTopic + "/" + d.ID + "/a
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
 
+// supervisorURL lässt sich für Tests überschreiben (ECOWORTHY_SUPERVISOR_URL)
+var supervisorURL = func() string {
+	if u := os.Getenv("ECOWORTHY_SUPERVISOR_URL"); u != "" {
+		return u
+	}
+	return "http://supervisor"
+}()
+
 func supervisorGet(path string, out any) error {
 	token := os.Getenv("SUPERVISOR_TOKEN")
 	if token == "" {
 		return errors.New("SUPERVISOR_TOKEN nicht gesetzt")
 	}
-	req, _ := http.NewRequest("GET", "http://supervisor"+path, nil)
+	req, _ := http.NewRequest("GET", supervisorURL+path, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -316,22 +324,26 @@ func (p *mqttPublisher) Publish(d Device, v Values) error {
 
 // ---------------------------------------------------------------- REST
 
-type restPublisher struct{ token string }
+type restPublisher struct {
+	token   string
+	created map[string]bool // per REST angelegte Entitäts-IDs
+}
 
 func newRESTPublisher() (*restPublisher, error) {
 	token := os.Getenv("SUPERVISOR_TOKEN")
 	if token == "" {
 		return nil, errors.New("SUPERVISOR_TOKEN nicht gesetzt")
 	}
-	return &restPublisher{token: token}, nil
+	return &restPublisher{token: token, created: map[string]bool{}}, nil
 }
 
 func (p *restPublisher) Name() string              { return "Home Assistant REST-API" }
 func (p *restPublisher) SetAvailable(Device, bool) {}
 
 func (p *restPublisher) post(entity string, body any) error {
+	p.created[entity] = true
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest("POST", "http://supervisor/core/api/states/"+entity, bytes.NewReader(b))
+	req, _ := http.NewRequest("POST", supervisorURL+"/core/api/states/"+entity, bytes.NewReader(b))
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := httpClient.Do(req)
@@ -373,4 +385,25 @@ func restState(v any) any {
 		return "unknown"
 	}
 	return v
+}
+
+// removeStates löscht alle per REST angelegten Zustände wieder (beim Wechsel zu MQTT).
+// Zustände von Entitäten, die schon per MQTT registriert sind, schreibt MQTT sofort neu.
+func (p *restPublisher) removeStates() {
+	n := 0
+	for entity := range p.created {
+		req, _ := http.NewRequest("DELETE", supervisorURL+"/core/api/states/"+entity, nil)
+		req.Header.Set("Authorization", "Bearer "+p.token)
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			log.Printf("%s nicht entfernt: %v", entity, err)
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode == 200 || resp.StatusCode == 404 {
+			n++
+		}
+	}
+	log.Printf("%d per REST angelegte Zustände entfernt", n)
+	p.created = map[string]bool{}
 }

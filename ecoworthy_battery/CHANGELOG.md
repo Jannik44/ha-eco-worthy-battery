@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+- MQTT: Ist der MQTT-Dienst beim Start nicht verfügbar, wird 2 Minuten lang erneut gefragt statt sofort auf die REST-API auszuweichen. Im REST-Betrieb wird alle 5 Minuten geprüft und automatisch zu MQTT gewechselt; per REST angelegte Zustände werden dabei entfernt (sonst erhielten die MQTT-Entitäten ein „_2“)
+- Build: `build.yaml` entfernt (vom Supervisor als veraltet gemeldet), Multi-Arch-Basisimage `ghcr.io/home-assistant/base:3.24`
+- `armv7` entfällt (von Home Assistant nicht mehr unterstützt, kein Basisimage mehr)
+- Entwicklung: `-simulate` erzeugt Testwerte ohne Bluetooth
+
 ## 1.1.0
 - Neu: Energiezähler „Energie geladen“ / „Energie entladen“ (kWh, für das Energie-Dashboard unter *Batteriespeicher*), Stand bleibt über Neustarts erhalten
 - Neu: Restladezeit und Restlaufzeit (Minuten, aus geglättetem Strom; beim Pack in Reihe bis der vollste Akku voll bzw. der leerste leer ist)

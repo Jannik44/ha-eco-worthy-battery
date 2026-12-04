@@ -34,6 +34,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 ## Wie die Werte nach Home Assistant kommen
 
 - **MQTT (empfohlen):** Ist das Mosquitto-Add-on mit der MQTT-Integration eingerichtet, wird es automatisch genutzt. Jeder Akku erscheint per MQTT-Discovery als eigenes Gerät mit eindeutigen IDs (umbenennbar, Statistik/Langzeitdaten funktionieren). Werte werden „retained“ gesendet und überstehen einen HA-Neustart.
+- **Wenn MQTT fehlt:** Meldet der Supervisor beim Start keinen MQTT-Dienst (`Service not enabled`), fragt das Add-on 2 Minuten lang erneut. Danach nutzt es die REST-API und prüft alle 5 Minuten, ob MQTT verfügbar geworden ist; dann wechselt es selbst und entfernt die per REST angelegten Zustände. Läuft Mosquitto, ist aber nicht beim Supervisor angemeldet, hilft ein Neustart der Mosquitto-App.
 - **Ohne MQTT:** Fallback über die Home-Assistant-REST-API. Die Sensoren funktionieren, haben aber keine eindeutige ID und sind bis zur nächsten Abfrage nach einem HA-Neustart unbekannt.
 
 Ist ein Akku nicht erreichbar, bleiben die letzten Werte stehen; nach 5 Minuten ohne Daten (bzw. 5 Intervallen, im Live-Modus 1 Minute) werden seine Sensoren als „nicht verfügbar“ markiert. Fehler stehen im Add-on-Log.

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/signal"
 	"regexp"
@@ -194,6 +195,7 @@ func main() {
 	mode := flag.String("mode", "", "poll oder live (überschreibt die Option)")
 	interval := flag.Int("interval", 0, "Abfrage- bzw. Sendeintervall in s (überschreibt die Option)")
 	debug := flag.Bool("debug", false, "Empfangene Rohrahmen ins Log schreiben")
+	simulate := flag.Bool("simulate", false, "Entwicklung: kein Bluetooth, zwei simulierte Akkus")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
 
@@ -241,6 +243,9 @@ func main() {
 
 	// Akkus festlegen: aus den Optionen oder automatisch alle „ECO-WORTHY …“ in Reichweite
 	var devs []Device
+	if *simulate && len(o.Batteries) == 0 {
+		devs = []Device{newDevice("00:00:00:00:00:01", "Sim 1", ""), newDevice("00:00:00:00:00:02", "Sim 2", "")}
+	}
 	for len(devs) == 0 {
 		if len(o.Batteries) > 0 {
 			for _, b := range o.Batteries {
@@ -275,6 +280,9 @@ func main() {
 	packDev := Device{ID: "pack", Slug: "pack", Name: "ECO-WORTHY Akkupack", Model: fmt.Sprintf("%d Akkus (%s)", len(devs), o.Pack)}
 
 	read := func(d Device) (Values, error) {
+		if *simulate {
+			return simulatedValues(d), nil
+		}
 		v, err := r.Read(d.MAC)
 		if err != nil { // ein zweiter Versuch, das BMS antwortet gelegentlich nicht
 			time.Sleep(2 * time.Second)
@@ -424,6 +432,10 @@ func main() {
 		for i, b := range bats {
 			go func(b *battery, delay time.Duration) {
 				time.Sleep(delay) // gleichzeitiger Verbindungsaufbau scheitert oft
+				for *simulate {
+					b.sample(simulatedValues(b.dev), time.Now())
+					time.Sleep(500 * time.Millisecond)
+				}
 				for !shuttingDown.Load() {
 					err := r.Stream(context.Background(), b.dev.MAC, func(v Values) { b.sample(v, time.Now()) })
 					log.Printf("%s: %v – neuer Verbindungsversuch in 5s", b.dev.Name, err)
@@ -457,13 +469,89 @@ func main() {
 	}
 }
 
-// newPublisher: MQTT (eigene Optionen oder Supervisor-MQTT-Dienst),
-// sonst Fallback auf die Home Assistant REST-API.
+// Wie oft beim Start nach MQTT gefragt wird, bevor auf die REST-API ausgewichen wird
+// (der Supervisor meldet den MQTT-Dienst z. B. direkt nach einem Neustart noch nicht).
+const (
+	mqttStartAttempts = 8
+	mqttStartDelay    = 15 * time.Second
+	mqttRecheck       = 5 * time.Minute
+)
+
+// newPublisher: MQTT (eigene Optionen oder Supervisor-MQTT-Dienst). Ist MQTT auch
+// nach mehreren Versuchen nicht verfügbar, wird vorerst die Home Assistant REST-API
+// genutzt und regelmäßig geprüft, ob MQTT verfügbar geworden ist.
 func newPublisher(o Options) (Publisher, error) {
-	cfg, err := mqttConfig(o)
-	if err == nil {
-		return newMQTTPublisher(cfg)
+	var err error
+	for attempt := 1; attempt <= mqttStartAttempts; attempt++ {
+		var cfg mqttCfg
+		if cfg, err = mqttConfig(o); err == nil {
+			return newMQTTPublisher(cfg)
+		}
+		if os.Getenv("SUPERVISOR_TOKEN") == "" {
+			break // ohne Supervisor (lokaler Test) gibt es keinen Grund zu warten
+		}
+		if attempt < mqttStartAttempts {
+			log.Printf("Kein MQTT verfügbar (%v) – Versuch %d/%d, nächster in %s",
+				err, attempt, mqttStartAttempts, mqttStartDelay)
+			time.Sleep(mqttStartDelay)
+		}
 	}
-	log.Printf("Kein MQTT verfügbar (%v) – nutze Home Assistant REST-API", err)
-	return newRESTPublisher()
+	rest, rerr := newRESTPublisher()
+	if rerr != nil {
+		return nil, fmt.Errorf("weder MQTT (%v) noch REST-API (%v)", err, rerr)
+	}
+	log.Printf("Kein MQTT verfügbar (%v) – nutze vorerst die Home Assistant REST-API, prüfe alle %s erneut. "+
+		"Tipp: Mosquitto-App neu starten, damit sie sich wieder beim Supervisor anmeldet", err, mqttRecheck)
+	return &fallbackPublisher{o: o, rest: rest, nextCheck: time.Now().Add(mqttRecheck)}, nil
+}
+
+// fallbackPublisher veröffentlicht über REST und wechselt zu MQTT, sobald es verfügbar ist.
+type fallbackPublisher struct {
+	o         Options
+	rest      *restPublisher
+	mqtt      Publisher
+	nextCheck time.Time
+}
+
+func (f *fallbackPublisher) current() Publisher {
+	if f.mqtt != nil {
+		return f.mqtt
+	}
+	if time.Now().After(f.nextCheck) {
+		f.nextCheck = time.Now().Add(mqttRecheck)
+		if cfg, err := mqttConfig(f.o); err == nil {
+			if p, err := newMQTTPublisher(cfg); err == nil {
+				log.Printf("MQTT ist jetzt verfügbar – wechsle von der REST-API zu %s", p.Name())
+				// Per REST angelegte Zustände entfernen, sonst bekommen die MQTT-Entitäten
+				// in Home Assistant ein „_2“ an die Entitäts-ID angehängt
+				f.rest.removeStates()
+				f.mqtt = p
+				return p
+			} else {
+				log.Printf("MQTT-Verbindung fehlgeschlagen: %v – bleibe bei der REST-API", err)
+			}
+		}
+	}
+	return f.rest
+}
+
+func (f *fallbackPublisher) Name() string                     { return f.current().Name() }
+func (f *fallbackPublisher) Publish(d Device, v Values) error { return f.current().Publish(d, v) }
+func (f *fallbackPublisher) SetAvailable(d Device, ok bool)   { f.current().SetAvailable(d, ok) }
+
+// simulatedValues liefert plausible Testwerte (Entwicklung ohne Akku, siehe -simulate).
+func simulatedValues(d Device) Values {
+	t := float64(time.Now().UnixMilli()%60000) / 60000
+	v := Values{SOC: 50, SOH: 100, Voltage: 13.30, Current: round(5+10*math.Sin(2*math.Pi*t), 1),
+		Capacity: 314, Problem: 0, Cycles: 8, Cells: []float64{3.324, 3.325, 3.326, 3.325}}
+	if strings.HasSuffix(d.MAC, "2") {
+		v.SOC, v.Voltage = 60, 13.40
+	}
+	t1, t2 := 20.5, 19.8
+	v.Temps = []*float64{&t1, &t2, nil}
+	v.Power = round(v.Voltage*v.Current, 1)
+	v.Remaining = round(v.SOC*v.Capacity/100, 1)
+	v.Energy = round(v.Remaining*v.Voltage/1000, 2)
+	v.CellDelta = 2
+	return v
 }
