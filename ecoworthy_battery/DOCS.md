@@ -56,6 +56,7 @@ Im Energie-Dashboard unter *Batteriespeicher* entweder das Pack (`sensor.ecowort
 
 - Restladezeit = (Nennkapazität − Restkapazität) ÷ Strom, Restlaufzeit = Restkapazität ÷ Strom, jeweils in Minuten.
 - Der Strom wird dafür über 5 Minuten geglättet (exponentiell), damit Lastspitzen die Zeit nicht springen lassen. Nach dem Start des Add-ons ist der Wert daher erst nach einigen Minuten stabil.
+- Das BMS meldet den SOC nur in ganzen Prozent (bei 314 Ah = 3,14 Ah pro Stufe). Zwischen den Stufen zählt das Add-on den gemessenen Strom mit und richtet sich bei jedem Stufenwechsel neu aus – sonst würde „Voll um“ minütlich weiterlaufen und alle paar Minuten zurückspringen.
 - „Voll um“ / „Leer um“ sind dieselben Werte als Zeitpunkt (auf volle Minuten gerundet). Home Assistant zeigt sie relativ an („in 7 Stunden“), in Automationen funktionieren sie als Zeit-Auslöser (`trigger: time` mit `at: entity_id: …`, optional mit `offset`).
 - Es ist immer nur das Paar zur aktuellen Richtung gesetzt: beim Laden Restladezeit und „Voll um“, beim Entladen Restlaufzeit und „Leer um“. Das jeweils andere Paar ist *unbekannt*, damit keine veraltete Zeit stehen bleibt.
 - Unter 0,5 A (geglättet) gilt der Akku als in Ruhe; dann sind alle vier Werte *unbekannt*. Beim Laden ist die Restlaufzeit *unbekannt* und umgekehrt – in Automationen also auf einen Zahlenwert prüfen (z. B. `numeric_state` mit `below`).

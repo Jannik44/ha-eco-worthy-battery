@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.2.0-blue)
+![Version](https://img.shields.io/badge/version-1.2.1-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -117,6 +117,7 @@ The BMS only measures the **net** current: charging with 10 A while a fridge dra
 ## ⏱️ Time until full / empty
 
 Calculated from the remaining capacity and the current, smoothed over 5 minutes so short load peaks don't make the value jump.
+The BMS reports the state of charge only in whole percent (3.14 Ah per step); between the steps the add-on counts the measured current, so the times stay steady instead of jumping back every percent.
 `charge_time` / `full_at` are only set while charging, `runtime` / `empty_at` only while discharging – otherwise they are *unknown*, so no outdated time is left behind (below 0.5 A all four are *unknown*).
 `full_at` and `empty_at` are timestamps (rounded to the minute): Home Assistant shows them like "in 7 hours", and they work as a time trigger.
 For a series pack, charging ends when the **fullest** battery is full and discharging when the **emptiest** one is empty – the pack values take that into account.

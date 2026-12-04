@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Fix: „Voll um“ / „Leer um“ liefen jede Minute eine Minute weiter und sprangen alle ~11 min zurück. Ursache: das BMS meldet den SOC nur in ganzen Prozent (3,14 Ah pro Stufe), die Restkapazität blieb zwischen den Stufen stehen. Jetzt wird zwischen den Stufen der gemessene Strom aufintegriert und bei jedem Stufenwechsel neu ausgerichtet – die Zeiten bleiben stabil (nach dem Start bis zur ersten Stufe ±½ %)
+
 ## 1.2.0
 - Neu: „Voll um“ und „Leer um“ als Zeitpunkt-Sensoren (wie „Nächster Wecker“): relative Anzeige in Home Assistant, nutzbar als Zeit-Auslöser in Automationen. Nur das Paar zur aktuellen Richtung ist gesetzt, das andere ist „unbekannt“
 

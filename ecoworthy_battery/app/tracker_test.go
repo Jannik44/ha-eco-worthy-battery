@@ -94,3 +94,38 @@ func TestFullEmptyAt(t *testing.T) {
 		t.Fatalf("entladen: %v %v", m["full_at"], m["empty_at"])
 	}
 }
+
+// Realer Verlauf aus HA: SOC springt alle ~11 min um 1 % (3,14 Ah bei 17,2 A).
+// „Voll um“ darf dabei nicht mehr minütlich weiterlaufen und dann zurückspringen.
+func TestFullAtStable(t *testing.T) {
+	tr := newTracker(10 * time.Minute)
+	start := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	trueAh := 238.6 // genau an einer Stufengrenze (76 %)
+	var first, lo, hi time.Time
+	for s := 0; s <= 45*60; s += 30 {
+		now := start.Add(time.Duration(s) * time.Second)
+		if s > 0 {
+			trueAh += 17.2 * 30 / 3600
+		}
+		soc := math.Floor(trueAh / 314 * 100)
+		v := Values{Capacity: 314, SOC: soc, Remaining: round(soc*314/100, 1), Current: 17.2, Power: 17.2 * 26.8}
+		tr.add(v, now)
+		tr.apply(&v)
+		full := now.Add(time.Duration(*v.ChargeTime * float64(time.Minute)))
+		if s < 15*60 { // bis zur ersten Stufe ist die Lage innerhalb der Stufe unbekannt
+			continue
+		}
+		if first.IsZero() {
+			first, lo, hi = full, full, full
+		}
+		if full.Before(lo) {
+			lo = full
+		}
+		if full.After(hi) {
+			hi = full
+		}
+	}
+	if hi.Sub(lo) > 2*time.Minute {
+		t.Fatalf("Voll um schwankt um %v (%v … %v)", hi.Sub(lo), lo, hi)
+	}
+}

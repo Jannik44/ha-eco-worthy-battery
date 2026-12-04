@@ -29,6 +29,37 @@ type tracker struct {
 	outWh     float64
 	ema       float64 // geglätteter Strom in A
 	hasEMA    bool
+	lastCur   float64
+	rem       socInterp // Restkapazität (leerster Akku)
+	full      socInterp // Restkapazität des vollsten Akkus (Reihen-Pack)
+}
+
+// socInterp verfeinert die Restkapazität zwischen den SOC-Stufen.
+// Das BMS meldet den SOC nur in ganzen Prozent (bei 314 Ah = 3,14 Ah pro Stufe). Ohne
+// Verfeinerung bliebe die Restladezeit ~11 min lang stehen und „Voll um“ würde jede Minute
+// eine Minute später, bis die nächste Stufe es wieder zurückspringen lässt (Sägezahn).
+// Zwischen den Stufen wird deshalb der gemessene Strom aufintegriert (Coulomb-Zählung);
+// bei jedem Stufenwechsel wird auf den BMS-Wert neu ausgerichtet.
+type socInterp struct {
+	base, est float64 // letzter BMS-Wert, verfeinerter Wert (Ah)
+	has       bool
+}
+
+func (s *socInterp) update(rem, capAh, dAh float64) {
+	switch {
+	case !s.has:
+		// Lage innerhalb der Stufe unbekannt: Mitte annehmen (bis zur ersten Stufe ±½ %)
+		s.base, s.est, s.has = rem, rem+capAh/200, true
+	case rem != s.base:
+		// Stufenwechsel = Grenze überschritten. Das BMS schneidet ab: beim Laden
+		// liegt die Grenze beim neuen, beim Entladen beim alten Wert.
+		s.est = math.Max(rem, s.base)
+		s.base = rem
+	default:
+		s.est += dAh
+	}
+	step := capAh / 100
+	s.est = math.Min(math.Max(s.est, rem-step), rem+step)
 }
 
 func newTracker(maxGap time.Duration) *tracker { return &tracker{maxGap: maxGap} }
@@ -38,6 +69,7 @@ func (t *tracker) add(v Values, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	dt := now.Sub(t.last)
+	dAh := 0.0
 	switch {
 	case !t.hasEMA || t.last.IsZero():
 		t.ema, t.hasEMA = v.Current, true
@@ -52,8 +84,13 @@ func (t *tracker) add(v Values, now time.Time) {
 		t.outWh += out
 		alpha := 1 - math.Exp(-dt.Seconds()/currentTau.Seconds())
 		t.ema += alpha * (v.Current - t.ema)
+		dAh = (t.lastCur + v.Current) / 2 * dt.Hours()
 	}
-	t.last, t.lastPower = now, v.Power
+	t.rem.update(v.Remaining, v.Capacity, dAh)
+	if v.remainingFullest > 0 {
+		t.full.update(v.remainingFullest, v.Capacity, dAh)
+	}
+	t.last, t.lastPower, t.lastCur = now, v.Power, v.Current
 }
 
 // integrate liefert die Energie (Wh) zwischen zwei Leistungswerten (Trapezregel),
@@ -81,7 +118,14 @@ func (t *tracker) apply(v *Values) {
 	defer t.mu.Unlock()
 	v.EnergyIn = round(t.inWh/1000, 4)
 	v.EnergyOut = round(t.outWh/1000, 4)
-	v.ChargeTime, v.Runtime = packAwareTimes(*v, t.ema)
+	w := *v
+	if t.rem.has && t.rem.base == w.Remaining {
+		w.Remaining = t.rem.est
+	}
+	if t.full.has && t.full.base == w.remainingFullest && w.remainingFullest > 0 {
+		w.remainingFullest = t.full.est
+	}
+	v.ChargeTime, v.Runtime = packAwareTimes(w, t.ema)
 }
 
 // packAwareTimes: Restladezeit bis der vollste Akku voll ist, Restlaufzeit bis der leerste leer ist.
