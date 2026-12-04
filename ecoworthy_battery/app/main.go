@@ -34,6 +34,7 @@ type Options struct {
 	MQTTPort     int             `json:"mqtt_port"`
 	MQTTUser     string          `json:"mqtt_user"`
 	MQTTPassword string          `json:"mqtt_password"`
+	Debug        bool            `json:"debug"`
 }
 
 // Device beschreibt ein Gerät in Home Assistant (ein Akku oder das Pack).
@@ -226,7 +227,7 @@ func main() {
 	if *interval > 0 {
 		o.ScanInterval, o.LiveInterval = *interval, *interval
 	}
-	r := &bleReader{adapter: o.Adapter, debug: *debug}
+	r := &bleReader{adapter: o.Adapter, debug: *debug || o.Debug}
 
 	// Beim Stoppen (SIGTERM vom Supervisor) Zählerstände sichern und
 	// Bluetooth-Verbindungen sauber trennen

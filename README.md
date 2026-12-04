@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.2.1-blue)
+![Version](https://img.shields.io/badge/version-1.2.2-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)

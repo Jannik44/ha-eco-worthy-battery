@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.2
+- Neue Option `debug`: schreibt die Rohdaten des BMS ins Log (zur Fehlersuche)
+
 ## 1.2.1
 - Fix: „Voll um“ / „Leer um“ liefen jede Minute eine Minute weiter und sprangen alle ~11 min zurück. Ursache: das BMS meldet den SOC nur in ganzen Prozent (3,14 Ah pro Stufe), die Restkapazität blieb zwischen den Stufen stehen. Jetzt wird zwischen den Stufen der gemessene Strom aufintegriert und bei jedem Stufenwechsel neu ausgerichtet – die Zeiten bleiben stabil (nach dem Start bis zur ersten Stufe ±½ %)
 

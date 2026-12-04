@@ -26,3 +26,6 @@ configuration:
     name: MQTT user (optional)
   mqtt_password:
     name: MQTT password (optional)
+  debug:
+    name: Debug (optional)
+    description: Write raw BMS frames to the log (for troubleshooting)
