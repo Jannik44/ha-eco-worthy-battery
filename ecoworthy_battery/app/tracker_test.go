@@ -129,3 +129,44 @@ func TestFullAtStable(t *testing.T) {
 		t.Fatalf("Voll um schwankt um %v (%v … %v)", hi.Sub(lo), lo, hi)
 	}
 }
+
+// Wie TestFullAtStable, aber beim Entladen („Leer um“) und für den Reihen-Pack (vollster/leerster Akku).
+func TestEmptyAtStable(t *testing.T) {
+	for _, cur := range []float64{-17.2, 17.2} {
+		tr := newTracker(10 * time.Minute)
+		start := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+		a, b := 200.0, 150.0 // wahre Ah der beiden Akkus
+		var lo, hi time.Time
+		for s := 0; s <= 60*60; s += 30 {
+			now := start.Add(time.Duration(s) * time.Second)
+			if s > 0 {
+				a += cur * 30 / 3600
+				b += cur * 30 / 3600
+			}
+			mk := func(ah float64) Values {
+				soc := math.Floor(ah / 314 * 100)
+				return Values{Capacity: 314, SOC: soc, Remaining: round(soc*314/100, 1), Current: cur, Power: cur * 13.4}
+			}
+			p := combine("series", []Values{mk(a), mk(b)})
+			tr.add(p, now)
+			tr.apply(&p)
+			m := p.Runtime
+			if cur > 0 {
+				m = p.ChargeTime
+			}
+			at := now.Add(time.Duration(*m * float64(time.Minute)))
+			if s < 15*60 {
+				continue
+			}
+			if lo.IsZero() || at.Before(lo) {
+				lo = at
+			}
+			if at.After(hi) {
+				hi = at
+			}
+		}
+		if hi.Sub(lo) > 2*time.Minute {
+			t.Fatalf("Strom %v: Zeitpunkt schwankt um %v", cur, hi.Sub(lo))
+		}
+	}
+}
