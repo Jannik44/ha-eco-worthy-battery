@@ -86,3 +86,24 @@ func TestDevice(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+// DF6A am 04.12.2026 bei 100 %: Zelle 1 hat 3,65 V erreicht, das BMS sperrt das Laden (Fehlercode 256).
+func TestDecodeChargeProtection(t *testing.T) {
+	a1 := mustHex(t, "c1060d2e3d7ea10000080344000800640064056c000000007aa8000100000000000000000001000000000000ffff00000001000000000000000300007aa80000000000000000000000000000000000004a00")
+	a2 := mustHex(t, "c1060d2e3d7ea2000008035600040dbb0d8e0d6a0d85ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff000300dc00da00d7fc18fc18fc18fc18fc18fc181146")
+	if checkFrame(a1, mustHex(t, "c1060d2e3d7e")) != frameA1 {
+		t.Fatal("CRC")
+	}
+	v, err := decode(a1, a2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Problem != 256 || v.ChargeEnabled != 0 || v.StatusB != 1 || v.SOC != 100 {
+		t.Fatalf("decode = %+v", v)
+	}
+	// Normalfall beim Laden: freigegeben
+	n, _ := decode(mustHex(t, testA1), mustHex(t, testA2))
+	if n.ChargeEnabled != 1 || n.Problem != 0 {
+		t.Fatalf("Laden: %+v", n)
+	}
+}

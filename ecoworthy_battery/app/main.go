@@ -546,7 +546,7 @@ func (f *fallbackPublisher) SetAvailable(d Device, ok bool)   { f.current().SetA
 func simulatedValues(d Device) Values {
 	t := float64(time.Now().UnixMilli()%60000) / 60000
 	v := Values{SOC: 50, SOH: 100, Voltage: 13.30, Current: round(5+10*math.Sin(2*math.Pi*t), 1),
-		Capacity: 314, Problem: 0, Cycles: 8, Cells: []float64{3.324, 3.325, 3.326, 3.325}}
+		Capacity: 314, Problem: 0, Cycles: 8, ChargeEnabled: 1, Cells: []float64{3.324, 3.325, 3.326, 3.325}}
 	if strings.HasSuffix(d.MAC, "2") {
 		v.SOC, v.Voltage = 60, 13.40
 	}

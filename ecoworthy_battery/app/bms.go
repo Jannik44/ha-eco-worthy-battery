@@ -26,18 +26,21 @@ const (
 )
 
 type Values struct {
-	SOC       float64    `json:"soc"`
-	SOH       float64    `json:"soh"`
-	Voltage   float64    `json:"voltage"`
-	Current   float64    `json:"current"`
-	Power     float64    `json:"power"`
-	Capacity  float64    `json:"capacity"`
-	Remaining float64    `json:"remaining"`
-	Energy    float64    `json:"energy"` // kWh
-	Problem   int        `json:"problem"`
-	Cells     []float64  `json:"cells"`
-	CellDelta float64    `json:"cell_delta"`
-	Temps     []*float64 `json:"temps"` // nil = Fühler nicht belegt
+	SOC       float64 `json:"soc"`
+	SOH       float64 `json:"soh"`
+	Voltage   float64 `json:"voltage"`
+	Current   float64 `json:"current"`
+	Power     float64 `json:"power"`
+	Capacity  float64 `json:"capacity"`
+	Remaining float64 `json:"remaining"`
+	Energy    float64 `json:"energy"` // kWh
+	Problem   int     `json:"problem"`
+	// Statusbytes aus A1 (aus Mitschnitten abgeleitet, nicht dokumentiert)
+	ChargeEnabled int        `json:"charge_enabled"` // [29]: 0 = BMS sperrt das Laden
+	StatusB       int        `json:"status_b"`       // [37]: Bedeutung unklar (Balancing oder Ladegerät erkannt?)
+	Cells         []float64  `json:"cells"`
+	CellDelta     float64    `json:"cell_delta"`
+	Temps         []*float64 `json:"temps"` // nil = Fühler nicht belegt
 	// Register 0 des A1-Rahmens; möglicherweise der Zyklenzähler (unbestätigt)
 	Cycles int `json:"cycles"`
 
@@ -101,6 +104,8 @@ func decode(a1, a2 []byte) (Values, error) {
 	v.Current = float64(s16(a1, 20)) / 10 // Rahmen mit MAC-Präfix: 0,1 A Auflösung, + = Laden
 	v.Capacity = float64(u16(a1, 24)) / 100
 	v.Problem = u16(a1, 49)
+	v.ChargeEnabled = int(a1[29])
+	v.StatusB = int(a1[37])
 	v.Cycles = u16(a1, 12)
 	v.Power = round(v.Voltage*v.Current, 1)
 	v.Remaining = round(v.SOC*v.Capacity/100, 1)

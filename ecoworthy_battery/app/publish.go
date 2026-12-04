@@ -46,7 +46,9 @@ func sensorList(d Device, v Values) []sensorDef {
 		{"empty_at", "Leer um", "", "timestamp", "", "mdi:battery-clock-outline", "", 0},
 	}
 	if d.ID != "pack" {
-		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0})
+		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0},
+			sensorDef{"charge_enabled", "Laden freigegeben", "", "", "", "mdi:battery-charging-wireless", "diagnostic", 0},
+			sensorDef{"status_b", "Status B (unbestätigt)", "", "", "", "mdi:help-circle-outline", "diagnostic", 0})
 	}
 	for i := range v.Cells {
 		s = append(s, sensorDef{fmt.Sprintf("cell_%d", i+1), fmt.Sprintf("Zelle %d", i+1),
@@ -67,6 +69,13 @@ func atMinute(now time.Time, minutes float64) string {
 	return now.Add(time.Duration(minutes * float64(time.Minute))).Round(time.Minute).Format(time.RFC3339)
 }
 
+func onOff(b int) string {
+	if b != 0 {
+		return "an"
+	}
+	return "aus"
+}
+
 // flatState liefert alle Werte als flaches JSON-Objekt (ein Schlüssel pro Sensor).
 func flatState(v Values) map[string]any {
 	return flatStateAt(v, time.Now())
@@ -77,7 +86,8 @@ func flatStateAt(v Values, now time.Time) map[string]any {
 		"soc": v.SOC, "voltage": v.Voltage, "current": v.Current, "power": v.Power,
 		"remaining": v.Remaining, "energy": v.Energy, "soh": v.SOH, "capacity": v.Capacity,
 		"cell_delta": v.CellDelta, "problem": v.Problem, "state": state(v),
-		"cycles": v.Cycles, "energy_in": v.EnergyIn, "energy_out": v.EnergyOut,
+		"cycles": v.Cycles, "charge_enabled": onOff(v.ChargeEnabled), "status_b": onOff(v.StatusB),
+		"energy_in": v.EnergyIn, "energy_out": v.EnergyOut,
 		// null → in HA „unbekannt“
 		"charge_time": nil, "runtime": nil, "full_at": nil, "empty_at": nil,
 	}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- Neu (Diagnose): „Laden freigegeben“ (an/aus) – „aus“, wenn das BMS das Laden sperrt, z. B. weil eine Zelle 3,65 V erreicht hat (Fehlercode 256)
+- Neu (Diagnose): „Status B (unbestätigt)“ – ein weiteres Statusbit des BMS, Bedeutung noch unklar (Balancing aktiv oder Ladegerät erkannt?)
+
 ## 1.2.2
 - Neue Option `debug`: schreibt die Rohdaten des BMS ins Log (zur Fehlersuche)
 

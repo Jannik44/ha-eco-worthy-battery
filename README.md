@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.2.2-blue)
+![Version](https://img.shields.io/badge/version-1.3.0-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -42,6 +42,8 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | 📦 | Design capacity *(diagnostic)* | `sensor.ecoworthy_<name>_capacity` | Ah |
 | ⚠️ | Error code *(diagnostic, 0 = OK)* | `sensor.ecoworthy_<name>_problem` | |
 | 🔁 | Cycles, unconfirmed *(diagnostic, disabled by default)* | `sensor.ecoworthy_<name>_cycles` | |
+| 🔒 | Charging enabled (`an` / `aus`) *(diagnostic)* | `sensor.ecoworthy_<name>_charge_enabled` | |
+| ❔ | Status B, unconfirmed *(diagnostic)* | `sensor.ecoworthy_<name>_status_b` | |
 
 With `pack: series` or `pack: parallel` an additional **ECO-WORTHY Akkupack** device (`sensor.ecoworthy_pack_*`) combines all batteries.
 
@@ -176,6 +178,7 @@ If a battery can't be reached, the last values are kept; after 5 minutes without
 | `Akku … nicht gefunden` | Out of range, or the ECO-WORTHY app / another integration is connected (only **one** connection at a time) |
 | `Verbindung fehlgeschlagen` | Weak signal – move the adapter closer or use a USB adapter on an extension cable |
 | `keine gültigen Daten vom BMS empfangen` | Connected, but the BMS didn't send – usually also a range problem |
+| Error code `256`, charging enabled `aus` | Not an error: a cell reached 3.65 V and the BMS stops charging until it drops again – usually unbalanced cells at the top, which the BMS evens out slowly |
 | `Kein MQTT verfügbar … Service not enabled` | Mosquitto runs but isn't registered with the Supervisor – restart the **Mosquitto broker** app. The add-on retries for 2 minutes, then uses the REST API and switches to MQTT by itself once it's available (checked every 5 minutes) |
 
 ## 🛠️ Development
