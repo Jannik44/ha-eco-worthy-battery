@@ -8,9 +8,15 @@ configuration:
   adapter:
     name: Bluetooth-Adapter
     description: BlueZ-Adapter des Hosts, normalerweise hci0
+  mode:
+    name: Modus
+    description: poll = pro Abfrage kurz verbinden (ECO-WORTHY-App bleibt nutzbar), live = Verbindung halten und laufend mitlesen (genauere Energiezähler, App kann sich nicht mehr verbinden)
   scan_interval:
-    name: Abfrageintervall (s)
-    description: Wie oft die Akkus abgefragt werden
+    name: Abfrageintervall Poll (s)
+    description: Wie oft die Akkus im Poll-Modus abgefragt werden
+  live_interval:
+    name: Sendeintervall Live (s)
+    description: Wie oft die Werte im Live-Modus an Home Assistant gesendet werden. Die Energiezähler rechnen intern mit jedem Messwert (ca. alle 0,5 s)
   mqtt_host:
     name: MQTT Host (optional)
     description: Leer lassen, um den MQTT-Dienst von Home Assistant (Mosquitto) automatisch zu nutzen

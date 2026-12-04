@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"os/signal"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -23,7 +26,9 @@ type Options struct {
 	Batteries    []BatteryOption `json:"batteries"`
 	Pack         string          `json:"pack"`
 	Adapter      string          `json:"adapter"`
+	Mode         string          `json:"mode"`
 	ScanInterval int             `json:"scan_interval"`
+	LiveInterval int             `json:"live_interval"`
 	MQTTHost     string          `json:"mqtt_host"`
 	MQTTPort     int             `json:"mqtt_port"`
 	MQTTUser     string          `json:"mqtt_user"`
@@ -40,7 +45,7 @@ type Device struct {
 }
 
 func loadOptions(path string) Options {
-	o := Options{Adapter: "hci0", ScanInterval: 30, MQTTPort: 1883, Pack: "none"}
+	o := Options{Adapter: "hci0", Mode: "poll", ScanInterval: 30, LiveInterval: 4, MQTTPort: 1883, Pack: "none"}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Printf("Keine Optionen unter %s (%v), nutze Standardwerte", path, err)
@@ -56,6 +61,9 @@ func loadOptions(path string) Options {
 	}
 	if o.ScanInterval < 10 {
 		o.ScanInterval = 10
+	}
+	if o.LiveInterval < 1 {
+		o.LiveInterval = 4
 	}
 	if o.MQTTPort == 0 {
 		o.MQTTPort = 1883
@@ -134,21 +142,57 @@ func printValues(v Values) {
 		fmt.Printf("Temperaturen:     %s\n", strings.Join(temps, "  "))
 	}
 	fmt.Printf("Fehlercode:       %d\n", v.Problem)
+	if v.Cycles > 0 {
+		fmt.Printf("Zyklen (?):       %d\n", v.Cycles)
+	}
+	if v.ChargeTime != nil {
+		fmt.Printf("Restladezeit:     %s\n", fmtMinutes(*v.ChargeTime))
+	}
+	if v.Runtime != nil {
+		fmt.Printf("Restlaufzeit:     %s\n", fmtMinutes(*v.Runtime))
+	}
+}
+
+func fmtMinutes(m float64) string {
+	return fmt.Sprintf("%d h %02d min", int(m)/60, int(m)%60)
 }
 
 type battery struct {
-	dev     Device
-	lastOK  time.Time
-	offline bool
+	dev Device
+	tr  *tracker
+
+	mu       sync.Mutex
+	latest   Values
+	latestAt time.Time
+	lastOK   time.Time // letzter erfolgreicher Datensatz (für „nicht verfügbar“)
+	offline  bool
+	lastLog  time.Time
+}
+
+// sample übernimmt einen neuen Messwert (Energiezähler laufen mit jedem Wert mit).
+func (b *battery) sample(v Values, now time.Time) {
+	b.tr.add(v, now)
+	b.mu.Lock()
+	b.latest, b.latestAt = v, now
+	b.mu.Unlock()
+}
+
+func (b *battery) get() (Values, time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.latest, b.latestAt
 }
 
 func main() {
 	optsPath := flag.String("options", "/data/options.json", "Pfad zur Optionsdatei")
+	statePath := flag.String("state", "/data/counters.json", "Datei für die Energiezähler")
 	once := flag.Bool("once", false, "Einmal lesen, ausgeben und beenden (Test)")
 	asJSON := flag.Bool("json", false, "Mit -once: Ausgabe als JSON")
 	macs := flag.String("mac", "", "MAC-Adresse(n) der Akkus, kommagetrennt (überschreibt die Option)")
 	adapter := flag.String("adapter", "", "Bluetooth-Adapter, z. B. hci0 (überschreibt die Option)")
 	pack := flag.String("pack", "", "none, series oder parallel (überschreibt die Option)")
+	mode := flag.String("mode", "", "poll oder live (überschreibt die Option)")
+	interval := flag.Int("interval", 0, "Abfrage- bzw. Sendeintervall in s (überschreibt die Option)")
 	debug := flag.Bool("debug", false, "Empfangene Rohrahmen ins Log schreiben")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
@@ -169,24 +213,38 @@ func main() {
 	if o.Pack != "series" && o.Pack != "parallel" {
 		o.Pack = "none"
 	}
+	if *mode != "" {
+		o.Mode = *mode
+	}
+	if o.Mode != "live" {
+		o.Mode = "poll"
+	}
+	if *interval > 0 {
+		o.ScanInterval, o.LiveInterval = *interval, *interval
+	}
 	r := &bleReader{adapter: o.Adapter, debug: *debug}
 
-	// Beim Stoppen (SIGTERM vom Supervisor) Bluetooth-Verbindungen sauber trennen
+	// Beim Stoppen (SIGTERM vom Supervisor) Zählerstände sichern und
+	// Bluetooth-Verbindungen sauber trennen
+	var store atomic.Pointer[counterStore]
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		s := <-sigs
 		log.Printf("%v empfangen – beende", s)
+		if cs := store.Load(); cs != nil {
+			cs.save()
+		}
 		DisconnectAll()
 		os.Exit(0)
 	}()
 
 	// Akkus festlegen: aus den Optionen oder automatisch alle „ECO-WORTHY …“ in Reichweite
-	var bats []*battery
-	for len(bats) == 0 {
+	var devs []Device
+	for len(devs) == 0 {
 		if len(o.Batteries) > 0 {
 			for _, b := range o.Batteries {
-				bats = append(bats, &battery{dev: newDevice(b.MAC, b.Name, "")})
+				devs = append(devs, newDevice(b.MAC, b.Name, ""))
 			}
 			break
 		}
@@ -197,9 +255,9 @@ func main() {
 		}
 		for _, f := range found {
 			log.Printf("Gefunden: %s (%s)", f.Name, f.MAC)
-			bats = append(bats, &battery{dev: newDevice(f.MAC, "", f.Name)})
+			devs = append(devs, newDevice(f.MAC, "", f.Name))
 		}
-		if len(bats) == 0 {
+		if len(devs) == 0 {
 			if *once {
 				log.Fatal("Kein Akku gefunden")
 			}
@@ -207,57 +265,70 @@ func main() {
 			time.Sleep(60 * time.Second)
 		}
 	}
-	usePack := o.Pack != "none" && len(bats) > 1
-	for _, b := range bats {
-		log.Printf("Akku: %s (%s) → sensor.ecoworthy_%s_*", b.dev.Name, b.dev.MAC, b.dev.Slug)
+	usePack := o.Pack != "none" && len(devs) > 1
+	for _, d := range devs {
+		log.Printf("Akku: %s (%s) → sensor.ecoworthy_%s_*", d.Name, d.MAC, d.Slug)
 	}
 	if usePack {
-		log.Printf("Akkupack: %d Akkus, %s → sensor.ecoworthy_pack_*", len(bats), map[string]string{"series": "Reihe", "parallel": "parallel"}[o.Pack])
+		log.Printf("Akkupack: %d Akkus, %s → sensor.ecoworthy_pack_*", len(devs), map[string]string{"series": "Reihe", "parallel": "parallel"}[o.Pack])
 	}
-	packDev := Device{ID: "pack", Slug: "pack", Name: "ECO-WORTHY Akkupack", Model: fmt.Sprintf("%d Akkus (%s)", len(bats), o.Pack)}
+	packDev := Device{ID: "pack", Slug: "pack", Name: "ECO-WORTHY Akkupack", Model: fmt.Sprintf("%d Akkus (%s)", len(devs), o.Pack)}
 
-	readAll := func() ([]Values, bool) {
-		vals := make([]Values, len(bats))
-		all := true
-		for i, b := range bats {
-			v, err := r.Read(b.dev.MAC)
-			if err != nil { // ein zweiter Versuch, das BMS antwortet gelegentlich nicht
-				time.Sleep(2 * time.Second)
-				v, err = r.Read(b.dev.MAC)
-			}
-			if err != nil {
-				log.Printf("%s: %v", b.dev.Name, err)
-				all = false
-				continue
-			}
-			vals[i] = v
+	read := func(d Device) (Values, error) {
+		v, err := r.Read(d.MAC)
+		if err != nil { // ein zweiter Versuch, das BMS antwortet gelegentlich nicht
+			time.Sleep(2 * time.Second)
+			v, err = r.Read(d.MAC)
 		}
-		return vals, all
+		return v, err
 	}
 
 	if *once {
-		vals, all := readAll()
-		for i, b := range bats {
-			if vals[i].Voltage == 0 {
+		vals := make([]Values, len(devs))
+		all := true
+		for i, d := range devs {
+			v, err := read(d)
+			if err != nil {
+				log.Printf("%s: %v", d.Name, err)
+				all = false
 				continue
 			}
-			fmt.Printf("\n== %s (%s)\n", b.dev.Name, b.dev.MAC)
+			v.ChargeTime, v.Runtime = remainingTimes(v.Capacity, v.Remaining, v.Current)
+			vals[i] = v
+			fmt.Printf("\n== %s (%s)\n", d.Name, d.MAC)
 			if *asJSON {
-				out, _ := json.MarshalIndent(vals[i], "", "  ")
+				out, _ := json.MarshalIndent(v, "", "  ")
 				fmt.Println(string(out))
 			} else {
-				printValues(vals[i])
+				printValues(v)
 			}
 		}
 		if usePack && all {
+			p := combine(o.Pack, vals)
+			p.ChargeTime, p.Runtime = packAwareTimes(p, p.Current)
 			fmt.Printf("\n== %s\n", packDev.Name)
-			printValues(combine(o.Pack, vals))
+			printValues(p)
 		}
 		if !all {
 			os.Exit(1)
 		}
 		return
 	}
+
+	// Lücken bis maxGap werden bei den Energiezählern überbrückt
+	maxGap := 30 * time.Second
+	if o.Mode == "poll" {
+		maxGap = time.Duration(max(2*o.ScanInterval+30, 120)) * time.Second
+	}
+	bats := make([]*battery, len(devs))
+	cs := &counterStore{path: *statePath, trackers: map[string]*tracker{}}
+	for i, d := range devs {
+		bats[i] = &battery{dev: d, tr: newTracker(maxGap)}
+		cs.trackers[d.ID] = bats[i].tr
+	}
+	packTr := newTracker(maxGap) // nur für den geglätteten Pack-Strom
+	cs.load()
+	store.Store(cs)
 
 	var pub Publisher
 	for {
@@ -272,32 +343,45 @@ func main() {
 
 	// Nach so langer Zeit ohne Daten werden die Sensoren als „nicht verfügbar“ markiert
 	staleAfter := time.Duration(max(5*o.ScanInterval, 300)) * time.Second
-	packOffline := false
+	logEvery := time.Duration(0) // Poll: jede Abfrage loggen
+	if o.Mode == "live" {
+		staleAfter = time.Duration(max(5*o.LiveInterval, 60)) * time.Second
+		logEvery = time.Minute
+	}
 	start := time.Now()
 	for _, b := range bats {
 		b.lastOK = start
 	}
+	packOffline := false
+	lastSave := time.Now()
 
-	tick := time.NewTicker(time.Duration(o.ScanInterval) * time.Second)
-	defer tick.Stop()
-	for {
-		vals, all := readAll()
+	// publishAll sendet alle Akkus, deren letzter Wert neuer als since ist, und das Pack.
+	publishAll := func(since time.Time) {
+		now := time.Now()
+		vals := make([]Values, len(bats))
+		all := true
 		for i, b := range bats {
-			v := vals[i]
-			if v.Voltage == 0 { // Lesefehler, bereits geloggt
-				if !b.offline && time.Since(b.lastOK) > staleAfter {
+			v, at := b.get()
+			if at.IsZero() || !at.After(since) {
+				all = false
+				if !b.offline && now.Sub(b.lastOK) > staleAfter {
 					b.offline = true
 					pub.SetAvailable(b.dev, false)
 				}
 				continue
 			}
-			b.lastOK = time.Now()
+			b.lastOK = at
 			if b.offline {
 				b.offline = false
 				pub.SetAvailable(b.dev, true)
 			}
-			log.Printf("%s: SOC %.0f %% | %.2f V | %+.1f A (%+.0f W) | Δ %.0f mV | Fehler %d",
-				b.dev.Name, v.SOC, v.Voltage, v.Current, v.Power, v.CellDelta, v.Problem)
+			b.tr.apply(&v)
+			vals[i] = v
+			if now.Sub(b.lastLog) >= logEvery {
+				b.lastLog = now
+				log.Printf("%s: SOC %.0f %% | %.2f V | %+.1f A (%+.0f W) | Δ %.0f mV | %.3f/%.3f kWh geladen/entladen",
+					b.dev.Name, v.SOC, v.Voltage, v.Current, v.Power, v.CellDelta, v.EnergyIn, v.EnergyOut)
+			}
 			if err := pub.Publish(b.dev, v); err != nil {
 				log.Printf("Fehler beim Veröffentlichen: %v", err)
 			}
@@ -311,14 +395,64 @@ func main() {
 				packOffline = anyOffline
 				pub.SetAvailable(packDev, !packOffline)
 			}
-		}
-		if usePack && all {
-			p := combine(o.Pack, vals)
-			log.Printf("Akkupack: SOC %.0f %% | %.2f V | %+.0f W | %.2f kWh", p.SOC, p.Voltage, p.Power, p.Energy)
-			if err := pub.Publish(packDev, p); err != nil {
-				log.Printf("Fehler beim Veröffentlichen: %v", err)
+			if all {
+				p := combine(o.Pack, vals)
+				packTr.add(p, now)
+				packTr.apply(&p)
+				p.EnergyIn, p.EnergyOut = 0, 0
+				for _, v := range vals {
+					p.EnergyIn += v.EnergyIn
+					p.EnergyOut += v.EnergyOut
+				}
+				p.EnergyIn, p.EnergyOut = round(p.EnergyIn, 4), round(p.EnergyOut, 4)
+				if logEvery == 0 || bats[0].lastLog.Equal(now) {
+					log.Printf("Akkupack: SOC %.0f %% | %.2f V | %+.0f W | %.2f kWh", p.SOC, p.Voltage, p.Power, p.Energy)
+				}
+				if err := pub.Publish(packDev, p); err != nil {
+					log.Printf("Fehler beim Veröffentlichen: %v", err)
+				}
 			}
 		}
+		if time.Since(lastSave) >= time.Minute {
+			cs.save()
+			lastSave = time.Now()
+		}
+	}
+
+	if o.Mode == "live" {
+		log.Printf("Live-Modus: Verbindungen bleiben bestehen, Senden alle %ds", o.LiveInterval)
+		for i, b := range bats {
+			go func(b *battery, delay time.Duration) {
+				time.Sleep(delay) // gleichzeitiger Verbindungsaufbau scheitert oft
+				for !shuttingDown.Load() {
+					err := r.Stream(context.Background(), b.dev.MAC, func(v Values) { b.sample(v, time.Now()) })
+					log.Printf("%s: %v – neuer Verbindungsversuch in 5s", b.dev.Name, err)
+					time.Sleep(5 * time.Second)
+				}
+			}(b, time.Duration(i)*3*time.Second)
+		}
+		every := time.Duration(o.LiveInterval) * time.Second
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for range tick.C {
+			// Werte gelten als aktuell, solange der Datenstrom läuft
+			publishAll(time.Now().Add(-max(3*every, silenceTimeout)))
+		}
+	}
+
+	tick := time.NewTicker(time.Duration(o.ScanInterval) * time.Second)
+	defer tick.Stop()
+	for {
+		cycle := time.Now()
+		for i, b := range bats {
+			v, err := read(b.dev)
+			if err != nil {
+				log.Printf("%s: %v", b.dev.Name, err)
+				continue
+			}
+			bats[i].sample(v, time.Now())
+		}
+		publishAll(cycle)
 		<-tick.C
 	}
 }

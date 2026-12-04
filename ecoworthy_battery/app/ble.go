@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -45,19 +46,41 @@ func call(o dbus.BusObject, d time.Duration, method string, args ...any) *dbus.C
 // active enthält die Geräte, mit denen gerade eine eigene Verbindung besteht.
 var active sync.Map
 
+// shuttingDown verhindert beim Beenden neue Verbindungen (Live-Modus verbindet sonst neu).
+var shuttingDown atomic.Bool
+
 // DisconnectAll trennt alle eigenen Verbindungen (beim Beenden des Add-ons), sonst
-// bliebe der Akku verbunden und für App und Add-on blockiert.
+// bliebe der Akku verbunden und für App und Add-on blockiert. Wartet, bis BlueZ
+// das Trennen bestätigt (höchstens 5 s).
 func DisconnectAll() {
+	shuttingDown.Store(true)
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return
 	}
 	defer conn.Close()
+	var wg sync.WaitGroup
 	active.Range(func(k, _ any) bool {
-		log.Printf("Trenne %s", k)
-		call(conn.Object(bluez, k.(dbus.ObjectPath)), callTimeout, ifDevice+".Disconnect")
+		path := k.(dbus.ObjectPath)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("Trenne %s", path)
+			dev := conn.Object(bluez, path)
+			if err := call(dev, callTimeout, ifDevice+".Disconnect").Err; err != nil {
+				log.Printf("Trennen %s: %v", path, err)
+			}
+			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+				if v, err := dev.GetProperty(ifDevice + ".Connected"); err != nil || v.Value() == false {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			log.Printf("%s meldet sich noch als verbunden", path)
+		}()
 		return true
 	})
+	wg.Wait()
 }
 
 type managedObjects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
@@ -166,15 +189,38 @@ func (r *bleReader) locate(conn *dbus.Conn, mac string) error {
 }
 
 // Read verbindet sich mit dem Akku, holt einen A1- und einen A2-Rahmen und trennt wieder.
-func (r *bleReader) Read(mac string) (_ Values, retErr error) {
+func (r *bleReader) Read(mac string) (Values, error) {
+	var out Values
+	err := r.session(context.Background(), mac, func(v Values) bool {
+		out = v
+		return false
+	})
+	return out, err
+}
+
+// Stream hält die Verbindung und ruft onSample für jeden neuen Datensatz auf
+// (das BMS sendet etwa alle 0,2–0,5 s), bis ctx endet oder die Verbindung abreißt.
+func (r *bleReader) Stream(ctx context.Context, mac string, onSample func(Values)) error {
+	return r.session(ctx, mac, func(v Values) bool {
+		onSample(v)
+		return true
+	})
+}
+
+// silenceTimeout: so lange ohne gültigen Rahmen gilt ein laufender Datenstrom als abgerissen.
+const silenceTimeout = 10 * time.Second
+
+// session verbindet sich, startet den Datenstrom und liefert dekodierte Werte an
+// onSample, bis onSample false zurückgibt, ctx endet oder ein Fehler auftritt.
+func (r *bleReader) session(ctx context.Context, mac string, onSample func(Values) bool) (retErr error) {
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		return Values{}, fmt.Errorf("D-Bus: %w", err)
+		return fmt.Errorf("D-Bus: %w", err)
 	}
 	defer conn.Close()
 
 	if err := r.locate(conn, mac); err != nil {
-		return Values{}, err
+		return err
 	}
 	path := devPath(r.adapter, mac)
 	dev := conn.Object(bluez, path)
@@ -190,6 +236,9 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 			}
 		}()
 	} else {
+		if shuttingDown.Load() {
+			return errors.New("Add-on wird beendet")
+		}
 		active.Store(path, true)
 		defer func() {
 			call(dev, callTimeout, ifDevice+".Disconnect")
@@ -201,7 +250,7 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 				break
 			}
 			if attempt == 2 {
-				return Values{}, fmt.Errorf("Verbindung fehlgeschlagen (ECO-WORTHY-App offen?): %w", err)
+				return fmt.Errorf("Verbindung fehlgeschlagen (ECO-WORTHY-App offen?): %w", err)
 			}
 			time.Sleep(2 * time.Second)
 		}
@@ -216,12 +265,12 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 		}
 	}
 	if !resolved {
-		return Values{}, errors.New("GATT-Dienste nicht aufgelöst")
+		return errors.New("GATT-Dienste nicht aufgelöst")
 	}
 
 	objs, err := getObjects(conn)
 	if err != nil {
-		return Values{}, err
+		return err
 	}
 	var rxPath, txPath dbus.ObjectPath
 	for p, ifs := range objs {
@@ -237,14 +286,17 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 		}
 	}
 	if rxPath == "" || txPath == "" {
-		return Values{}, errors.New("Charakteristiken fff1/fff2 nicht gefunden – kein ECO-WORTHY BW02-BMS?")
+		return errors.New("Charakteristiken fff1/fff2 nicht gefunden – kein ECO-WORTHY BW02-BMS?")
 	}
 
-	if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(rxPath),
-		dbus.WithMatchInterface(ifProps), dbus.WithMatchMember("PropertiesChanged")); err != nil {
-		return Values{}, err
+	// Benachrichtigungen von fff1 und Verbindungsstatus des Geräts abonnieren
+	for _, p := range []dbus.ObjectPath{rxPath, path} {
+		if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(p),
+			dbus.WithMatchInterface(ifProps), dbus.WithMatchMember("PropertiesChanged")); err != nil {
+			return err
+		}
 	}
-	sig := make(chan *dbus.Signal, 64)
+	sig := make(chan *dbus.Signal, 256)
 	conn.Signal(sig)
 
 	rx, tx := conn.Object(bluez, rxPath), conn.Object(bluez, txPath)
@@ -252,7 +304,7 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 		log.Printf("verbunden, RX %s, TX %s", rxPath, txPath)
 	}
 	if err := call(rx, callTimeout, ifGattChar+".StartNotify").Err; err != nil {
-		return Values{}, fmt.Errorf("StartNotify: %w", err)
+		return fmt.Errorf("StartNotify: %w", err)
 	}
 	defer call(rx, callTimeout, ifGattChar+".StopNotify")
 	// Start-Befehle senden. Das BMS reagiert nicht immer auf den ersten Versuch:
@@ -272,16 +324,29 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 	}
 
 	macBytes, _ := hex.DecodeString(strings.ReplaceAll(mac, ":", ""))
-	frames := map[byte][]byte{}
+	var lastA1, lastA2 []byte
 	notifies, attempt := 0, 0
+	streaming, delivered := false, false
 	const maxAttempts = 8
 	sendInit(attempt)
 	retry := time.NewTimer(time.Second)
 	defer retry.Stop()
-	for frames[frameA1] == nil || frames[frameA2] == nil {
+	lastFrame := time.Now()
+	for {
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case s := <-sig:
-			if r.debug {
+			if s.Path == path { // Verbindungsstatus
+				if len(s.Body) >= 2 {
+					changed, _ := s.Body[1].(map[string]dbus.Variant)
+					if c, ok := changed["Connected"]; ok && c.Value() == false {
+						return errors.New("Verbindung zum Akku abgerissen")
+					}
+				}
+				continue
+			}
+			if r.debug && !streaming {
 				log.Printf("Signal %s %s", s.Path, s.Name)
 			}
 			if s.Path != rxPath || len(s.Body) < 2 {
@@ -293,29 +358,48 @@ func (r *bleReader) Read(mac string) (_ Values, retErr error) {
 				continue
 			}
 			notifies++
-			if r.debug {
+			if r.debug && !streaming {
 				log.Printf("RX %x", d)
 			}
-			if t := checkFrame(d, macBytes); t != 0 {
-				frames[t] = d
-				attempt = maxAttempts // Datenstrom läuft, nicht mehr neu anstoßen
+			switch checkFrame(d, macBytes) {
+			case frameA1:
+				lastA1 = d
+			case frameA2:
+				lastA2 = d
+			default:
+				continue
+			}
+			lastFrame = time.Now()
+			if !streaming {
+				streaming = true
+				retry.Reset(time.Second) // ab jetzt nur noch Ausfall-Überwachung
+			}
+			// Erster Datensatz, sobald beide Rahmen da sind; danach bei jedem neuen A1
+			// (Spannung und Strom stehen im A1-Rahmen)
+			if lastA1 != nil && lastA2 != nil && (!delivered || d[6] == frameA1) {
+				delivered = true
+				v, err := decode(lastA1, lastA2)
+				if err != nil {
+					return err
+				}
+				if !onSample(v) {
+					return nil
+				}
 			}
 		case <-retry.C:
-			if attempt >= maxAttempts-1 {
-				if frames[frameA1] != nil || frames[frameA2] != nil {
-					// Strom läuft, auf den zweiten Rahmen noch etwas warten
-					if attempt < maxAttempts+3 {
-						attempt++
-						retry.Reset(time.Second)
-						continue
-					}
+			if streaming {
+				if time.Since(lastFrame) > silenceTimeout {
+					return fmt.Errorf("Datenstrom abgerissen (%s ohne gültigen Rahmen)", silenceTimeout)
 				}
-				return Values{}, fmt.Errorf("keine gültigen Daten vom BMS empfangen (Timeout, %d Benachrichtigungen)", notifies)
+				retry.Reset(time.Second)
+				continue
+			}
+			if attempt >= maxAttempts-1 {
+				return fmt.Errorf("keine gültigen Daten vom BMS empfangen (Timeout, %d Benachrichtigungen)", notifies)
 			}
 			attempt++
 			sendInit(attempt)
 			retry.Reset(time.Duration(min(1<<(attempt/2), 4)) * time.Second)
 		}
 	}
-	return decode(frames[frameA1], frames[frameA2])
 }

@@ -38,6 +38,18 @@ type Values struct {
 	Cells     []float64  `json:"cells"`
 	CellDelta float64    `json:"cell_delta"`
 	Temps     []*float64 `json:"temps"` // nil = Fühler nicht belegt
+	// Register 0 des A1-Rahmens; möglicherweise der Zyklenzähler (unbestätigt)
+	Cycles int `json:"cycles"`
+
+	// Vom Add-on berechnet (tracker.go), nicht vom BMS geliefert
+	EnergyIn   float64  `json:"energy_in"`   // kWh insgesamt geladen
+	EnergyOut  float64  `json:"energy_out"`  // kWh insgesamt entladen
+	ChargeTime *float64 `json:"charge_time"` // min bis voll, nil = lädt nicht
+	Runtime    *float64 `json:"runtime"`     // min bis leer, nil = entlädt nicht
+
+	// Pack in Reihe: Restkapazität des vollsten Akkus – dessen BMS beendet das Laden
+	// für den ganzen Strang (0 = wie Remaining)
+	remainingFullest float64
 }
 
 func crcModbus(data []byte) uint16 {
@@ -89,6 +101,7 @@ func decode(a1, a2 []byte) (Values, error) {
 	v.Current = float64(s16(a1, 20)) / 10 // Rahmen mit MAC-Präfix: 0,1 A Auflösung, + = Laden
 	v.Capacity = float64(u16(a1, 24)) / 100
 	v.Problem = u16(a1, 49)
+	v.Cycles = u16(a1, 12)
 	v.Power = round(v.Voltage*v.Current, 1)
 	v.Remaining = round(v.SOC*v.Capacity/100, 1)
 	v.Energy = round(v.Remaining*v.Voltage/1000, 2)

@@ -38,6 +38,9 @@ func TestDecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if v.Cycles != 8 {
+		t.Fatalf("Zyklen = %d", v.Cycles)
+	}
 	want := Values{SOC: 29, SOH: 100, Voltage: 13.29, Current: 5.0, Capacity: 314, Problem: 0, CellDelta: 2}
 	if v.SOC != want.SOC || v.SOH != want.SOH || v.Voltage != want.Voltage || v.Current != want.Current ||
 		v.Capacity != want.Capacity || v.Problem != want.Problem || v.CellDelta != want.CellDelta {
@@ -61,6 +64,12 @@ func TestCombineSeries(t *testing.T) {
 	if p.Voltage != 26.5 || p.Current != 5 || p.SOC != 28 || p.Remaining != 87.9 || p.Capacity != 314 ||
 		p.Power != 132.5 || p.Energy != 2.41 || p.SOH != 99 || p.CellDelta != 30 {
 		t.Fatalf("series = %+v", p)
+	}
+	if c, _ := packAwareTimes(p, 5); c == nil || *c != 2638 { // vollster Akku: (314-94,2)/5 A
+		t.Fatalf("Pack-Restladezeit = %v", c)
+	}
+	if _, r := packAwareTimes(p, -5); r == nil || *r != 1055 { // leerster Akku: 87,9/5 A
+		t.Fatalf("Pack-Restlaufzeit = %v", r)
 	}
 	q := combine("parallel", []Values{a, b})
 	if q.Voltage != 13.25 || q.Current != 10 || q.Capacity != 628 || q.Remaining != 182.1 || q.SOC != 29 {

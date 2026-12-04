@@ -27,6 +27,7 @@ func combine(mode string, vs []Values) Values {
 			p.Current += v.Current / n
 			p.SOC = math.Min(p.SOC, v.SOC)
 			p.Remaining = math.Min(p.Remaining, v.Remaining)
+			p.remainingFullest = math.Max(p.remainingFullest, v.Remaining)
 			p.Capacity = math.Min(p.Capacity, v.Capacity)
 		default: // parallel
 			p.Voltage += v.Voltage / n

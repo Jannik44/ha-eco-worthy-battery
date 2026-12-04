@@ -1,0 +1,82 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+
+func TestIntegrate(t *testing.T) {
+	// 100 W für eine Stunde = 100 Wh geladen
+	if in, out := integrate(100, 100, time.Hour); !near(in, 100) || out != 0 {
+		t.Fatalf("laden: %v %v", in, out)
+	}
+	// -50 W → -150 W über 1 h = 100 Wh entladen
+	if in, out := integrate(-50, -150, time.Hour); in != 0 || !near(out, 100) {
+		t.Fatalf("entladen: %v %v", in, out)
+	}
+	// +100 W → -100 W: Nulldurchgang nach 30 min, je 25 Wh
+	if in, out := integrate(100, -100, time.Hour); !near(in, 25) || !near(out, 25) {
+		t.Fatalf("Vorzeichenwechsel: %v %v", in, out)
+	}
+	if in, out := integrate(-100, 300, time.Hour); !near(in, 112.5) || !near(out, 12.5) {
+		t.Fatalf("Vorzeichenwechsel 2: %v %v", in, out)
+	}
+}
+
+func TestTracker(t *testing.T) {
+	tr := newTracker(time.Minute)
+	t0 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	// 1 h lang alle 4 s mit 240 W laden
+	for s := 0; s <= 3600; s += 4 {
+		tr.add(Values{Power: 240, Current: 18}, t0.Add(time.Duration(s)*time.Second))
+	}
+	// Lücke von 10 min wird nicht überbrückt
+	tr.add(Values{Power: -120, Current: -9}, t0.Add(70*time.Minute))
+	tr.add(Values{Power: -120, Current: -9}, t0.Add(100*time.Minute)) // auch Lücke
+	for s := 4; s <= 1800; s += 4 {
+		tr.add(Values{Power: -120, Current: -9}, t0.Add(100*time.Minute+time.Duration(s)*time.Second))
+	}
+	v := Values{Capacity: 314, Remaining: 157}
+	tr.apply(&v)
+	if !near(v.EnergyIn, 0.24) || !near(v.EnergyOut, 0.06) {
+		t.Fatalf("Zähler: %v / %v kWh", v.EnergyIn, v.EnergyOut)
+	}
+	// geglätteter Strom nach 30 min Entladen mit 9 A: nahe -9 A → 157 Ah / 9 A ≈ 1047 min
+	if v.ChargeTime != nil || v.Runtime == nil || math.Abs(*v.Runtime-1047) > 5 {
+		t.Fatalf("Restzeiten: %v %v", v.ChargeTime, v.Runtime)
+	}
+}
+
+func TestRemainingTimes(t *testing.T) {
+	c, r := remainingTimes(314, 113, 18)
+	if c == nil || r != nil || *c != 670 { // 201 Ah / 18 A = 11,17 h
+		t.Fatalf("laden: %v %v", c, r)
+	}
+	c, r = remainingTimes(314, 100, -10)
+	if c != nil || r == nil || *r != 600 {
+		t.Fatalf("entladen: %v %v", c, r)
+	}
+	if c, r = remainingTimes(314, 100, 0.2); c != nil || r != nil {
+		t.Fatal("Ruhe muss nil liefern")
+	}
+}
+
+func TestCounterStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "counters.json")
+	a := newTracker(time.Minute)
+	a.inWh, a.outWh = 1234.5, 67.8
+	(&counterStore{path: path, trackers: map[string]*tracker{"c1060d2e3d7e": a}}).save()
+	b := newTracker(time.Minute)
+	(&counterStore{path: path, trackers: map[string]*tracker{"c1060d2e3d7e": b}}).load()
+	if b.inWh != 1234.5 || b.outWh != 67.8 {
+		t.Fatalf("geladen: %v %v", b.inWh, b.outWh)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("tmp-Datei übrig")
+	}
+}

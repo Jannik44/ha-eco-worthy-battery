@@ -21,8 +21,11 @@ type sensorDef struct {
 	Precision                                                int
 }
 
+// In Home Assistant standardmäßig deaktivierte Sensoren (Bedeutung unbestätigt)
+var disabledByDefault = map[string]bool{"cycles": true}
+
 // sensorList erzeugt die Sensoren passend zur Zell- und Fühleranzahl des Akkus.
-func sensorList(v Values) []sensorDef {
+func sensorList(d Device, v Values) []sensorDef {
 	s := []sensorDef{
 		{"soc", "Ladestand", "%", "battery", "measurement", "", "", 0},
 		{"voltage", "Spannung", "V", "voltage", "measurement", "", "", 2},
@@ -34,6 +37,14 @@ func sensorList(v Values) []sensorDef {
 		{"capacity", "Nennkapazität", "Ah", "", "", "mdi:battery-high", "diagnostic", 0},
 		{"cell_delta", "Zellendrift", "mV", "voltage", "measurement", "mdi:scale-unbalanced", "", 0},
 		{"problem", "Fehlercode", "", "", "", "mdi:alert-circle-outline", "diagnostic", 0},
+		// vom Add-on berechnet
+		{"energy_in", "Energie geladen", "kWh", "energy", "total_increasing", "mdi:battery-arrow-up", "", 2},
+		{"energy_out", "Energie entladen", "kWh", "energy", "total_increasing", "mdi:battery-arrow-down", "", 2},
+		{"charge_time", "Restladezeit", "min", "duration", "measurement", "mdi:timer-sand", "", 0},
+		{"runtime", "Restlaufzeit", "min", "duration", "measurement", "mdi:timer-sand-complete", "", 0},
+	}
+	if d.ID != "pack" {
+		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0})
 	}
 	for i := range v.Cells {
 		s = append(s, sensorDef{fmt.Sprintf("cell_%d", i+1), fmt.Sprintf("Zelle %d", i+1),
@@ -54,6 +65,14 @@ func flatState(v Values) map[string]any {
 		"soc": v.SOC, "voltage": v.Voltage, "current": v.Current, "power": v.Power,
 		"remaining": v.Remaining, "energy": v.Energy, "soh": v.SOH, "capacity": v.Capacity,
 		"cell_delta": v.CellDelta, "problem": v.Problem, "state": state(v),
+		"cycles": v.Cycles, "energy_in": v.EnergyIn, "energy_out": v.EnergyOut,
+		"charge_time": nil, "runtime": nil, // null → in HA „unbekannt“
+	}
+	if v.ChargeTime != nil {
+		m["charge_time"] = *v.ChargeTime
+	}
+	if v.Runtime != nil {
+		m["runtime"] = *v.Runtime
 	}
 	for i, c := range v.Cells {
 		m[fmt.Sprintf("cell_%d", i+1)] = c
@@ -246,6 +265,9 @@ func (p *mqttPublisher) announce(ds *devState) {
 				cfg[k] = val
 			}
 		}
+		if disabledByDefault[s.Key] {
+			cfg["enabled_by_default"] = false
+		}
 		b, _ := json.Marshal(cfg)
 		p.client.Publish(fmt.Sprintf("homeassistant/sensor/ecoworthy_%s/%s/config", d.ID, s.Key), 1, true, b)
 	}
@@ -278,7 +300,7 @@ func (p *mqttPublisher) SetAvailable(d Device, ok bool) {
 func (p *mqttPublisher) Publish(d Device, v Values) error {
 	p.mu.Lock()
 	ds := p.devState(d)
-	ds.sensors = sensorList(v)
+	ds.sensors = sensorList(d, v)
 	if sensorKeys(ds.sensors) != ds.announced {
 		p.announce(ds)
 	}
@@ -325,7 +347,7 @@ func (p *restPublisher) post(entity string, body any) error {
 
 func (p *restPublisher) Publish(d Device, v Values) error {
 	vals := flatState(v)
-	for _, s := range sensorList(v) {
+	for _, s := range sensorList(d, v) {
 		attrs := map[string]any{"friendly_name": d.Name + " " + s.Name}
 		for k, val := range map[string]string{
 			"unit_of_measurement": s.Unit, "device_class": s.DeviceClass,
@@ -335,7 +357,7 @@ func (p *restPublisher) Publish(d Device, v Values) error {
 				attrs[k] = val
 			}
 		}
-		if err := p.post(entityID(d, s.Key), map[string]any{"state": vals[s.Key], "attributes": attrs}); err != nil {
+		if err := p.post(entityID(d, s.Key), map[string]any{"state": restState(vals[s.Key]), "attributes": attrs}); err != nil {
 			return err
 		}
 	}
@@ -343,4 +365,12 @@ func (p *restPublisher) Publish(d Device, v Values) error {
 		"state":      vals["state"],
 		"attributes": map[string]any{"friendly_name": d.Name + " Status", "icon": "mdi:battery-sync"},
 	})
+}
+
+// restState: fehlender Wert → „unknown“ (wie in HA üblich)
+func restState(v any) any {
+	if v == nil {
+		return "unknown"
+	}
+	return v
 }

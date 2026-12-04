@@ -1,0 +1,167 @@
+package main
+
+// Vom Add-on berechnete Werte, die das BMS nicht liefert:
+//   - Energiezähler „geladen“ / „entladen“: Integration der Leistung über die Zeit
+//   - Restladezeit / Restlaufzeit: aus Restkapazität und geglättetem Strom
+
+import (
+	"encoding/json"
+	"log"
+	"math"
+	"os"
+	"sync"
+	"time"
+)
+
+const (
+	// Zeitkonstante für die Glättung des Stroms (Restzeiten springen sonst bei jeder Lastspitze)
+	currentTau = 5 * time.Minute
+	// Unterhalb dieses (geglätteten) Stroms gilt der Akku als in Ruhe: keine Restzeit
+	minCurrent = 0.5
+)
+
+type tracker struct {
+	mu        sync.Mutex
+	maxGap    time.Duration // größere Lücken werden nicht überbrückt
+	last      time.Time
+	lastPower float64
+	inWh      float64
+	outWh     float64
+	ema       float64 // geglätteter Strom in A
+	hasEMA    bool
+}
+
+func newTracker(maxGap time.Duration) *tracker { return &tracker{maxGap: maxGap} }
+
+// add verarbeitet einen neuen Messwert.
+func (t *tracker) add(v Values, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	dt := now.Sub(t.last)
+	switch {
+	case !t.hasEMA || t.last.IsZero():
+		t.ema, t.hasEMA = v.Current, true
+	case dt <= 0:
+		return
+	case dt > t.maxGap:
+		// Lücke (Akku nicht erreichbar): nicht schätzen, Glättung neu beginnen
+		t.ema = v.Current
+	default:
+		in, out := integrate(t.lastPower, v.Power, dt)
+		t.inWh += in
+		t.outWh += out
+		alpha := 1 - math.Exp(-dt.Seconds()/currentTau.Seconds())
+		t.ema += alpha * (v.Current - t.ema)
+	}
+	t.last, t.lastPower = now, v.Power
+}
+
+// integrate liefert die Energie (Wh) zwischen zwei Leistungswerten (Trapezregel),
+// aufgeteilt in geladen (P > 0) und entladen (P < 0). Bei einem Vorzeichenwechsel
+// wird am Nulldurchgang geteilt.
+func integrate(p0, p1 float64, dt time.Duration) (inWh, outWh float64) {
+	h := dt.Hours()
+	switch {
+	case p0 >= 0 && p1 >= 0:
+		return (p0 + p1) / 2 * h, 0
+	case p0 <= 0 && p1 <= 0:
+		return 0, -(p0 + p1) / 2 * h
+	}
+	f := p0 / (p0 - p1) // Anteil bis zum Nulldurchgang
+	a, b := p0/2*f*h, p1/2*(1-f)*h
+	if a > 0 {
+		return a, -b
+	}
+	return b, -a
+}
+
+// apply trägt Energiezähler und Restzeiten in v ein.
+func (t *tracker) apply(v *Values) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v.EnergyIn = round(t.inWh/1000, 4)
+	v.EnergyOut = round(t.outWh/1000, 4)
+	v.ChargeTime, v.Runtime = packAwareTimes(*v, t.ema)
+}
+
+// packAwareTimes: Restladezeit bis der vollste Akku voll ist, Restlaufzeit bis der leerste leer ist.
+func packAwareTimes(v Values, current float64) (charge, run *float64) {
+	charge, run = remainingTimes(v.Capacity, v.Remaining, current)
+	if v.remainingFullest > 0 && charge != nil {
+		charge, _ = remainingTimes(v.Capacity, v.remainingFullest, current)
+	}
+	return
+}
+
+// remainingTimes berechnet die Minuten bis voll (Laden) bzw. bis leer (Entladen).
+// Bei LiFePO4 sinkt der Ladestrom kurz vor voll; die Restladezeit ist dann zu kurz geschätzt.
+func remainingTimes(capAh, remAh, current float64) (charge, run *float64) {
+	switch {
+	case current >= minCurrent:
+		m := math.Round(math.Max(capAh-remAh, 0) / current * 60)
+		charge = &m
+	case current <= -minCurrent:
+		m := math.Round(remAh / -current * 60)
+		run = &m
+	}
+	return
+}
+
+// ---------------------------------------------------------------- Zählerstände sichern
+
+type savedCounter struct {
+	InWh  float64 `json:"in_wh"`
+	OutWh float64 `json:"out_wh"`
+}
+
+// counterStore hält die Energiezähler über Neustarts hinweg (Datei in /data).
+type counterStore struct {
+	path     string
+	trackers map[string]*tracker
+}
+
+func (cs *counterStore) load() {
+	data, err := os.ReadFile(cs.path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("Zählerstände nicht lesbar (%v) – beginne bei 0", err)
+		}
+		return
+	}
+	var saved map[string]savedCounter
+	if err := json.Unmarshal(data, &saved); err != nil {
+		log.Printf("Zählerstände ungültig (%v) – beginne bei 0", err)
+		return
+	}
+	for id, t := range cs.trackers {
+		if s, ok := saved[id]; ok {
+			t.inWh, t.outWh = s.InWh, s.OutWh
+			log.Printf("Zählerstand %s: %.3f kWh geladen, %.3f kWh entladen", id, s.InWh/1000, s.OutWh/1000)
+		}
+	}
+}
+
+func (cs *counterStore) save() {
+	if cs.path == "" {
+		return
+	}
+	saved := map[string]savedCounter{}
+	// bereits gespeicherte Akkus behalten, die gerade nicht konfiguriert sind
+	if data, err := os.ReadFile(cs.path); err == nil {
+		json.Unmarshal(data, &saved)
+	}
+	for id, t := range cs.trackers {
+		t.mu.Lock()
+		saved[id] = savedCounter{InWh: t.inWh, OutWh: t.outWh}
+		t.mu.Unlock()
+	}
+	data, _ := json.MarshalIndent(saved, "", "  ")
+	tmp := cs.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		log.Printf("Zählerstände nicht gespeichert: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, cs.path); err != nil {
+		log.Printf("Zählerstände nicht gespeichert: %v", err)
+	}
+}

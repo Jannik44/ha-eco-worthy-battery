@@ -11,19 +11,24 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_remaining` – Restkapazität | Ah |
 | `sensor.ecoworthy_<name>_energy` – Energieinhalt | kWh |
 | `sensor.ecoworthy_<name>_state` – Status (lädt / entlädt / Ruhe) | |
+| `sensor.ecoworthy_<name>_energy_in` – Energie geladen (Zähler) | kWh |
+| `sensor.ecoworthy_<name>_energy_out` – Energie entladen (Zähler) | kWh |
+| `sensor.ecoworthy_<name>_charge_time` – Restladezeit (nur beim Laden) | min |
+| `sensor.ecoworthy_<name>_runtime` – Restlaufzeit (nur beim Entladen) | min |
 | `sensor.ecoworthy_<name>_cell_1` … – Zellspannungen | V |
 | `sensor.ecoworthy_<name>_cell_delta` – Zellendrift (höchste − niedrigste Zelle) | mV |
 | `sensor.ecoworthy_<name>_temp_1` … – Temperaturen (unbelegte Fühler entfallen) | °C |
 | `sensor.ecoworthy_<name>_soh` – Gesundheit (Diagnose) | % |
 | `sensor.ecoworthy_<name>_capacity` – Nennkapazität (Diagnose) | Ah |
 | `sensor.ecoworthy_<name>_problem` – Fehlercode, 0 = alles ok (Diagnose) | |
+| `sensor.ecoworthy_<name>_cycles` – Zyklen, **unbestätigt** (Diagnose, standardmäßig deaktiviert) | |
 
 `<name>` ist der eingestellte Name (z. B. „Akku 1“ → `akku_1`) oder, bei automatischer Suche, das Ende des Bluetooth-Namens (`ECO-WORTHY 0B_DF6A` → `df6a`).
 
 ## Voraussetzungen
 
 - Ein Bluetooth-Adapter **im Home-Assistant-Host** (eingebaut oder USB). Bluetooth-Proxys (ESPHome, Shelly) kann ein Add-on nicht nutzen.
-- Der Akku erlaubt nur **eine** Bluetooth-Verbindung gleichzeitig. Das Add-on verbindet sich nur für wenige Sekunden pro Abfrage; ist in dem Moment die ECO-WORTHY-App verbunden, schlägt die Abfrage fehl und wird beim nächsten Intervall wiederholt.
+- Der Akku erlaubt nur **eine** Bluetooth-Verbindung gleichzeitig. Im Poll-Modus verbindet sich das Add-on nur für wenige Sekunden pro Abfrage; ist in dem Moment die ECO-WORTHY-App verbunden, schlägt die Abfrage fehl und wird beim nächsten Intervall wiederholt. Im Live-Modus ist der Akku dauerhaft belegt – für die App das Add-on kurz stoppen.
 - Reichweite: unter etwa −85 dBm wird die Verbindung unzuverlässig. Dann hilft ein USB-Adapter an einem Verlängerungskabel näher am Akku.
 
 ## Wie die Werte nach Home Assistant kommen
@@ -31,7 +36,30 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 - **MQTT (empfohlen):** Ist das Mosquitto-Add-on mit der MQTT-Integration eingerichtet, wird es automatisch genutzt. Jeder Akku erscheint per MQTT-Discovery als eigenes Gerät mit eindeutigen IDs (umbenennbar, Statistik/Langzeitdaten funktionieren). Werte werden „retained“ gesendet und überstehen einen HA-Neustart.
 - **Ohne MQTT:** Fallback über die Home-Assistant-REST-API. Die Sensoren funktionieren, haben aber keine eindeutige ID und sind bis zur nächsten Abfrage nach einem HA-Neustart unbekannt.
 
-Ist ein Akku nicht erreichbar, bleiben die letzten Werte stehen; nach 5 Minuten ohne Daten (bzw. 5 Intervallen) werden seine Sensoren als „nicht verfügbar“ markiert. Fehler stehen im Add-on-Log.
+Ist ein Akku nicht erreichbar, bleiben die letzten Werte stehen; nach 5 Minuten ohne Daten (bzw. 5 Intervallen, im Live-Modus 1 Minute) werden seine Sensoren als „nicht verfügbar“ markiert. Fehler stehen im Add-on-Log.
+
+## Energiezähler und Energie-Dashboard
+
+Das BMS hat keine eigenen Energiezähler. Das Add-on rechnet Spannung × Strom über die Zeit auf (Trapezregel, bei Vorzeichenwechsel am Nulldurchgang geteilt) und zählt positive Leistung als „geladen“, negative als „entladen“. Die Stände werden jede Minute und beim Beenden in `/data/counters.json` gespeichert und überstehen Neustarts und Updates.
+
+- **Poll-Modus:** Integration im Abfrageintervall. Lücken bis `2 × scan_interval + 30 s` (mindestens 2 min) werden überbrückt, längere Ausfälle nicht mitgezählt.
+- **Live-Modus:** Integration mit jedem Messwert (ca. alle 0,5 s), Lücken bis 30 s werden überbrückt.
+
+Das BMS misst nur den **Netto**-Strom: Lädt die Solaranlage mit 10 A, während die Kühlbox 4 A zieht, zählen 6 A als „geladen“.
+
+Im Energie-Dashboard unter *Batteriespeicher* entweder das Pack (`sensor.ecoworthy_pack_energy_in` / `_energy_out`) **oder** die einzelnen Akkus eintragen, nicht beides.
+
+## Restladezeit und Restlaufzeit
+
+- Restladezeit = (Nennkapazität − Restkapazität) ÷ Strom, Restlaufzeit = Restkapazität ÷ Strom, jeweils in Minuten.
+- Der Strom wird dafür über 5 Minuten geglättet (exponentiell), damit Lastspitzen die Zeit nicht springen lassen. Nach dem Start des Add-ons ist der Wert daher erst nach einigen Minuten stabil.
+- Unter 0,5 A (geglättet) gilt der Akku als in Ruhe; dann sind beide Werte *unbekannt*. Beim Laden ist die Restlaufzeit *unbekannt* und umgekehrt – in Automationen also auf einen Zahlenwert prüfen (z. B. `numeric_state` mit `below`).
+- Pack in Reihe: Das Laden endet, wenn der **vollste** Akku voll ist (sein BMS trennt den Strang), das Entladen, wenn der **leerste** leer ist. Die Pack-Werte berücksichtigen das.
+- Die Restkapazität stammt aus dem SOC (1 % = 3,14 Ah bei 314 Ah). Kurz vor voll sinkt der Ladestrom bei LiFePO4, die letzten Minuten der Restladezeit sind daher zu knapp geschätzt.
+
+## Zyklen (unbestätigt)
+
+Register 0 des A1-Rahmens könnte der Zyklenzähler sein – bei neuen Akkus steht er auf 8. Es ist aber nicht belegt (der Wert taucht auch im Rahmenkopf auf). Der Sensor ist deshalb standardmäßig deaktiviert und lässt sich unter *Gerät → Sensoren* einschalten. Steigt er nach etwa einem Vollzyklus (≈ 4 kWh durch einen 314-Ah-Akku, siehe „Energie geladen“), ist es der Zähler.
 
 ## Optionen
 
@@ -42,8 +70,10 @@ Ist ein Akku nicht erreichbar, bleiben die letzten Werte stehen; nach 5 Minuten 
   - `none` (Standard): kein Pack-Gerät.
   
   Pack-Werte werden nur gesendet, wenn in einem Durchlauf alle Akkus gelesen werden konnten. Die Zellendrift des Packs ist die Spanne über alle Zellen aller Akkus – bei unterschiedlich geladenen Akkus also größer als bei den einzelnen Akkus.
+- `mode` – `poll` (Standard): pro Abfrage kurz verbinden, die ECO-WORTHY-App bleibt dazwischen nutzbar. `live`: Verbindung zu allen Akkus halten und laufend mitlesen; bei Abbruch wird automatisch neu verbunden.
+- `scan_interval` – Poll-Modus: Abfrageintervall in Sekunden (mindestens 10). Eine Abfrage dauert je Akku etwa 5–15 s.
+- `live_interval` – Live-Modus: wie oft die Werte an Home Assistant gesendet werden (1–60 s, Standard 4 s). Home Assistant speichert jeden geänderten Wert; bei kleinen Intervallen wächst die Datenbank entsprechend (Standard-Aufbewahrung 10 Tage).
 - `adapter` – BlueZ-Adapter, normalerweise `hci0`. Bei mehreren Adaptern z. B. `hci1`.
-- `scan_interval` – Abfrageintervall in Sekunden (mindestens 10). Eine Abfrage dauert je Akku etwa 5–15 s.
 - `mqtt_*` – nur nötig für einen externen Broker.
 
 ## Protokoll
@@ -56,9 +86,10 @@ BMS „BW 02/0B“ nach [aiobmsble](https://github.com/patman15/aiobmsble) (`eco
    `ff 08 02 00 0b 01 00 14 01 ff ff ff ff ff ff ff 65 ef`.
    Das BMS ignoriert den ersten Versuch direkt nach dem Verbinden oft. Deshalb wird wiederholt (1, 1, 2, 2, 4 … s, abwechselnd mit und ohne Schreibbestätigung), bis Daten kommen.
 3. Das BMS sendet dann laufend zwei Rahmen: `[6 Byte MAC] [A1|A2] … [CRC16-Modbus LE]`
-   - A1: SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`
+   - Die Rahmen sind im Kern Modbus-RTU-Antworten (`08 03 44` bzw. `08 03 56` ab Byte 9: Adresse 8, Funktion 03, 68/86 Datenbytes), die Register beginnen bei Byte 12.
+   - A1: Register 0 `[12]` (evtl. Zyklen), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`
    - A2: Zellanzahl `[12]`, Zellspannungen ab `[14]` in mV, Fühleranzahl `[78]`, Temperaturen ab `[80]` signed /10 (`-1000` = unbelegt)
-4. Trennen.
+4. Poll-Modus: trennen. Live-Modus: verbunden bleiben; jeder neue A1-Rahmen ist ein Messwert. Kommen 10 s lang keine gültigen Rahmen, wird neu verbunden.
 
 Die Strom-Auflösung beträgt 0,1 A (Variante mit MAC-Präfix).
 
@@ -71,5 +102,6 @@ cd ecoworthy_battery/app
 go run . -once -options /dev/null                  # alle Akkus suchen und einmal auslesen
 go run . -once -options /dev/null -pack series     # inkl. Pack-Werten
 go run . -once -options /dev/null -mac C1:06:0D:2E:3D:7E -debug   # Rohrahmen anzeigen
+go run . -options optionen.json -mode live -state /tmp/counters.json  # Dauerbetrieb wie im Add-on (MQTT in optionen.json)
 go test ./...                                      # Dekodierung gegen echte Rahmen prüfen
 ```

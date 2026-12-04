@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64%20%7C%20armv7-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -29,12 +29,17 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | ⏳ | Remaining capacity | `sensor.ecoworthy_<name>_remaining` | Ah |
 | 🗄️ | Stored energy | `sensor.ecoworthy_<name>_energy` | kWh |
 | 🔄 | Status (`lädt` / `entlädt` / `Ruhe`) | `sensor.ecoworthy_<name>_state` | |
+| ⬆️ | Energy charged (total) | `sensor.ecoworthy_<name>_energy_in` | kWh |
+| ⬇️ | Energy discharged (total) | `sensor.ecoworthy_<name>_energy_out` | kWh |
+| ⏱️ | Time until full *(unknown when not charging)* | `sensor.ecoworthy_<name>_charge_time` | min |
+| ⌛ | Time until empty *(unknown when not discharging)* | `sensor.ecoworthy_<name>_runtime` | min |
 | 🧩 | Cell 1…n | `sensor.ecoworthy_<name>_cell_1` … | V |
 | ⚖️ | Cell drift (max − min) | `sensor.ecoworthy_<name>_cell_delta` | mV |
 | 🌡️ | Temperature 1…n | `sensor.ecoworthy_<name>_temp_1` … | °C |
 | ❤️ | State of health *(diagnostic)* | `sensor.ecoworthy_<name>_soh` | % |
 | 📦 | Design capacity *(diagnostic)* | `sensor.ecoworthy_<name>_capacity` | Ah |
 | ⚠️ | Error code *(diagnostic, 0 = OK)* | `sensor.ecoworthy_<name>_problem` | |
+| 🔁 | Cycles, unconfirmed *(diagnostic, disabled by default)* | `sensor.ecoworthy_<name>_cycles` | |
 
 With `pack: series` or `pack: parallel` an additional **ECO-WORTHY Akkupack** device (`sensor.ecoworthy_pack_*`) combines all batteries.
 
@@ -43,9 +48,12 @@ With `pack: series` or `pack: parallel` an additional **ECO-WORTHY Akkupack** de
 - **No extra hardware or cloud** – talks to the battery's built-in Bluetooth BMS directly through the host's BlueZ
 - **Multiple batteries** – finds every `ECO-WORTHY …` battery in range automatically, or uses a fixed list
 - **Battery pack** – e.g. 2 × 12 V in series = 24 V: total voltage, power, weakest SOC, stored energy
+- **Energy dashboard ready** – total kWh charged / discharged counters, kept across restarts
+- **Time until full / empty** – smoothed over 5 minutes, ready to use in automations
+- **Poll or live mode** – connect briefly for each poll, or keep the connection and send fresh values every 4 s
 - **MQTT discovery** – every battery shows up as its own device, renamable and with long-term statistics
 - **Fallback without MQTT** – writes the values through the Home Assistant REST API
-- **Doesn't hog the battery** – connects only for a few seconds per poll, so the ECO-WORTHY app keeps working in between
+- **Doesn't hog the battery** (poll mode) – connects only for a few seconds per poll, so the ECO-WORTHY app keeps working in between
 - **Small & fast** – a single static Go binary, no Python, no runtime dependencies
 
 ## 🚀 Installation
@@ -70,13 +78,58 @@ batteries:            # empty = find all "ECO-WORTHY …" batteries automaticall
   - mac: C0:D1:1F:F5:9B:3B
     name: Akku 2
 pack: series          # none | series | parallel
+mode: poll            # poll | live
+scan_interval: 30     # poll mode: polling interval in seconds
+live_interval: 4      # live mode: send interval in seconds
 adapter: hci0         # Bluetooth adapter of the host
-scan_interval: 30     # polling interval in seconds
 # optional, only for an external MQTT broker:
 # mqtt_host: 192.168.0.10
 # mqtt_port: 1883
 # mqtt_user: user
 # mqtt_password: secret
+```
+
+## 🔁 Poll or live?
+
+| | `poll` (default) | `live` |
+|---|---|---|
+| Connection | a few seconds per poll | permanent |
+| Updates in HA | every `scan_interval` (30 s) | every `live_interval` (4 s) |
+| Energy counters | integrated every 30 s | integrated from every reading (~0.5 s) |
+| ECO-WORTHY app | works between polls | **can't connect** (only one connection allowed) |
+
+In live mode the add-on reconnects automatically if the connection drops. To use the app, stop the add-on briefly.
+
+## ⚡ Energy dashboard
+
+*Settings → Dashboards → Energy → Battery systems → Add battery system*:
+
+- **Energy going in to the battery:** `sensor.ecoworthy_pack_energy_in`
+- **Energy coming out of the battery:** `sensor.ecoworthy_pack_energy_out`
+
+Use **either** the pack **or** the individual batteries – not both, otherwise everything is counted twice.
+
+The BMS has no energy counters of its own; the add-on integrates voltage × current over time and stores the totals in `/data/counters.json`.
+The BMS only measures the **net** current: charging with 10 A while a fridge draws 4 A shows up as 6 A charged.
+
+## ⏱️ Time until full / empty
+
+Calculated from the remaining capacity and the current, smoothed over 5 minutes so short load peaks don't make the value jump.
+`charge_time` is only set while charging, `runtime` only while discharging (below 0.5 A both are *unknown*).
+For a series pack, charging ends when the **fullest** battery is full and discharging when the **emptiest** one is empty – the pack values take that into account.
+Near the end of charging the current of LiFePO4 batteries drops, so the last minutes of `charge_time` are optimistic.
+
+Example automation:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.ecoworthy_pack_runtime
+    below: 120
+actions:
+  - action: notify.notify
+    data:
+      message: "Battery empty in less than 2 hours"
 ```
 
 ## 🔧 How it works
@@ -97,9 +150,9 @@ Each poll connects to the battery, subscribes to characteristic `fff1`, sends tw
 and waits for the two data frames **A1** (SOC, SOH, voltage, current, capacity, error code) and
 **A2** (cell voltages, temperatures). Every frame carries the battery's MAC and a CRC16/Modbus checksum.
 The BMS doesn't always react to the first start command, so it is repeated with a growing delay until data arrives.
-Afterwards the connection is closed again.
+In poll mode the connection is closed again afterwards; in live mode it stays open and every new A1 frame is a reading.
 
-If a battery can't be reached, the last values are kept; after 5 failed minutes its sensors become *unavailable*.
+If a battery can't be reached, the last values are kept; after 5 minutes without data (1 minute in live mode) its sensors become *unavailable*.
 
 ## 🩺 Troubleshooting
 
@@ -120,6 +173,7 @@ cd ecoworthy_battery/app && go run . -once -options /dev/null
 ```
 
 Useful flags: `-mac C1:06:0D:2E:3D:7E,C0:D1:1F:F5:9B:3B`, `-pack series`, `-adapter hci1`, `-json`, `-debug` (raw frames).
+Without `-once` it runs like the add-on, e.g. `-mode live -interval 4 -state /tmp/counters.json` with an options file that sets `mqtt_host`.
 
 Protocol based on [aiobmsble](https://github.com/patman15/aiobmsble) (`ecoworthy_bms.py`, Apache-2.0).
 If you'd rather use a full integration instead of an add-on: [BMS_BLE-HA](https://github.com/patman15/BMS_BLE-HA) supports these batteries too.
