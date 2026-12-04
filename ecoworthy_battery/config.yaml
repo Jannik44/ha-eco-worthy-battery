@@ -1,5 +1,5 @@
 name: ECO-WORTHY Battery
-version: "1.1.1"
+version: "1.2.0"
 slug: ecoworthy_battery
 description: Liest Ladestand, Spannung, Strom, Zellspannungen und Temperaturen von ECO-WORTHY LiFePO4-Akkus per Bluetooth aus
 url: https://github.com/Jannik44/ha-eco-worthy-battery

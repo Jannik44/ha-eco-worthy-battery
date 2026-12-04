@@ -15,6 +15,8 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_energy_out` – Energie entladen (Zähler) | kWh |
 | `sensor.ecoworthy_<name>_charge_time` – Restladezeit (nur beim Laden) | min |
 | `sensor.ecoworthy_<name>_runtime` – Restlaufzeit (nur beim Entladen) | min |
+| `sensor.ecoworthy_<name>_full_at` – Voll um (Zeitpunkt, nur beim Laden) | |
+| `sensor.ecoworthy_<name>_empty_at` – Leer um (Zeitpunkt, nur beim Entladen) | |
 | `sensor.ecoworthy_<name>_cell_1` … – Zellspannungen | V |
 | `sensor.ecoworthy_<name>_cell_delta` – Zellendrift (höchste − niedrigste Zelle) | mV |
 | `sensor.ecoworthy_<name>_temp_1` … – Temperaturen (unbelegte Fühler entfallen) | °C |
@@ -54,7 +56,9 @@ Im Energie-Dashboard unter *Batteriespeicher* entweder das Pack (`sensor.ecowort
 
 - Restladezeit = (Nennkapazität − Restkapazität) ÷ Strom, Restlaufzeit = Restkapazität ÷ Strom, jeweils in Minuten.
 - Der Strom wird dafür über 5 Minuten geglättet (exponentiell), damit Lastspitzen die Zeit nicht springen lassen. Nach dem Start des Add-ons ist der Wert daher erst nach einigen Minuten stabil.
-- Unter 0,5 A (geglättet) gilt der Akku als in Ruhe; dann sind beide Werte *unbekannt*. Beim Laden ist die Restlaufzeit *unbekannt* und umgekehrt – in Automationen also auf einen Zahlenwert prüfen (z. B. `numeric_state` mit `below`).
+- „Voll um“ / „Leer um“ sind dieselben Werte als Zeitpunkt (auf volle Minuten gerundet). Home Assistant zeigt sie relativ an („in 7 Stunden“), in Automationen funktionieren sie als Zeit-Auslöser (`trigger: time` mit `at: entity_id: …`, optional mit `offset`).
+- Es ist immer nur das Paar zur aktuellen Richtung gesetzt: beim Laden Restladezeit und „Voll um“, beim Entladen Restlaufzeit und „Leer um“. Das jeweils andere Paar ist *unbekannt*, damit keine veraltete Zeit stehen bleibt.
+- Unter 0,5 A (geglättet) gilt der Akku als in Ruhe; dann sind alle vier Werte *unbekannt*. Beim Laden ist die Restlaufzeit *unbekannt* und umgekehrt – in Automationen also auf einen Zahlenwert prüfen (z. B. `numeric_state` mit `below`).
 - Pack in Reihe: Das Laden endet, wenn der **vollste** Akku voll ist (sein BMS trennt den Strang), das Entladen, wenn der **leerste** leer ist. Die Pack-Werte berücksichtigen das.
 - Die Restkapazität stammt aus dem SOC (1 % = 3,14 Ah bei 314 Ah). Kurz vor voll sinkt der Ladestrom bei LiFePO4, die letzten Minuten der Restladezeit sind daher zu knapp geschätzt.
 

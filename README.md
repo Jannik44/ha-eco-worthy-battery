@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -33,6 +33,8 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | ⬇️ | Energy discharged (total) | `sensor.ecoworthy_<name>_energy_out` | kWh |
 | ⏱️ | Time until full *(unknown when not charging)* | `sensor.ecoworthy_<name>_charge_time` | min |
 | ⌛ | Time until empty *(unknown when not discharging)* | `sensor.ecoworthy_<name>_runtime` | min |
+| 🔋 | Full at *(timestamp, unknown when not charging)* | `sensor.ecoworthy_<name>_full_at` | |
+| 🪫 | Empty at *(timestamp, unknown when not discharging)* | `sensor.ecoworthy_<name>_empty_at` | |
 | 🧩 | Cell 1…n | `sensor.ecoworthy_<name>_cell_1` … | V |
 | ⚖️ | Cell drift (max − min) | `sensor.ecoworthy_<name>_cell_delta` | mV |
 | 🌡️ | Temperature 1…n | `sensor.ecoworthy_<name>_temp_1` … | °C |
@@ -115,7 +117,8 @@ The BMS only measures the **net** current: charging with 10 A while a fridge dra
 ## ⏱️ Time until full / empty
 
 Calculated from the remaining capacity and the current, smoothed over 5 minutes so short load peaks don't make the value jump.
-`charge_time` is only set while charging, `runtime` only while discharging (below 0.5 A both are *unknown*).
+`charge_time` / `full_at` are only set while charging, `runtime` / `empty_at` only while discharging – otherwise they are *unknown*, so no outdated time is left behind (below 0.5 A all four are *unknown*).
+`full_at` and `empty_at` are timestamps (rounded to the minute): Home Assistant shows them like "in 7 hours", and they work as a time trigger.
 For a series pack, charging ends when the **fullest** battery is full and discharging when the **emptiest** one is empty – the pack values take that into account.
 Near the end of charging the current of LiFePO4 batteries drops, so the last minutes of `charge_time` are optimistic.
 
@@ -130,6 +133,16 @@ actions:
   - action: notify.notify
     data:
       message: "Battery empty in less than 2 hours"
+```
+
+Or with the timestamp, e.g. 30 minutes before the pack is full:
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: sensor.ecoworthy_pack_full_at
+      offset: "-00:30:00"
 ```
 
 ## 🔧 How it works

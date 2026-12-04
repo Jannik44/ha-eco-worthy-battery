@@ -42,6 +42,8 @@ func sensorList(d Device, v Values) []sensorDef {
 		{"energy_out", "Energie entladen", "kWh", "energy", "total_increasing", "mdi:battery-arrow-down", "", 2},
 		{"charge_time", "Restladezeit", "min", "duration", "measurement", "mdi:timer-sand", "", 0},
 		{"runtime", "Restlaufzeit", "min", "duration", "measurement", "mdi:timer-sand-complete", "", 0},
+		{"full_at", "Voll um", "", "timestamp", "", "mdi:battery-clock", "", 0},
+		{"empty_at", "Leer um", "", "timestamp", "", "mdi:battery-clock-outline", "", 0},
 	}
 	if d.ID != "pack" {
 		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0})
@@ -59,20 +61,33 @@ func sensorList(d Device, v Values) []sensorDef {
 	return s
 }
 
+// atMinute liefert den Zeitpunkt now+minutes, auf volle Minuten gerundet, im ISO-Format
+// (Sensoren „Voll um“ / „Leer um“; die Rundung verhindert ein Springen um Sekunden).
+func atMinute(now time.Time, minutes float64) string {
+	return now.Add(time.Duration(minutes * float64(time.Minute))).Round(time.Minute).Format(time.RFC3339)
+}
+
 // flatState liefert alle Werte als flaches JSON-Objekt (ein Schlüssel pro Sensor).
 func flatState(v Values) map[string]any {
+	return flatStateAt(v, time.Now())
+}
+
+func flatStateAt(v Values, now time.Time) map[string]any {
 	m := map[string]any{
 		"soc": v.SOC, "voltage": v.Voltage, "current": v.Current, "power": v.Power,
 		"remaining": v.Remaining, "energy": v.Energy, "soh": v.SOH, "capacity": v.Capacity,
 		"cell_delta": v.CellDelta, "problem": v.Problem, "state": state(v),
 		"cycles": v.Cycles, "energy_in": v.EnergyIn, "energy_out": v.EnergyOut,
-		"charge_time": nil, "runtime": nil, // null → in HA „unbekannt“
+		// null → in HA „unbekannt“
+		"charge_time": nil, "runtime": nil, "full_at": nil, "empty_at": nil,
 	}
 	if v.ChargeTime != nil {
 		m["charge_time"] = *v.ChargeTime
+		m["full_at"] = atMinute(now, *v.ChargeTime)
 	}
 	if v.Runtime != nil {
 		m["runtime"] = *v.Runtime
+		m["empty_at"] = atMinute(now, *v.Runtime)
 	}
 	for i, c := range v.Cells {
 		m[fmt.Sprintf("cell_%d", i+1)] = c

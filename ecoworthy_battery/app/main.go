@@ -147,10 +147,12 @@ func printValues(v Values) {
 		fmt.Printf("Zyklen (?):       %d\n", v.Cycles)
 	}
 	if v.ChargeTime != nil {
-		fmt.Printf("Restladezeit:     %s\n", fmtMinutes(*v.ChargeTime))
+		fmt.Printf("Restladezeit:     %s  (voll um %s)\n", fmtMinutes(*v.ChargeTime),
+			time.Now().Add(time.Duration(*v.ChargeTime)*time.Minute).Format("15:04"))
 	}
 	if v.Runtime != nil {
-		fmt.Printf("Restlaufzeit:     %s\n", fmtMinutes(*v.Runtime))
+		fmt.Printf("Restlaufzeit:     %s  (leer um %s)\n", fmtMinutes(*v.Runtime),
+			time.Now().Add(time.Duration(*v.Runtime)*time.Minute).Format("15:04"))
 	}
 }
 

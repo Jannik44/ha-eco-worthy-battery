@@ -80,3 +80,17 @@ func TestCounterStore(t *testing.T) {
 		t.Fatal("tmp-Datei übrig")
 	}
 }
+
+func TestFullEmptyAt(t *testing.T) {
+	now := time.Date(2026, 12, 4, 9, 10, 40, 0, time.FixedZone("CET", 3600))
+	c := 90.0
+	m := flatStateAt(Values{ChargeTime: &c}, now)
+	if m["full_at"] != "2026-12-04T10:41:00+01:00" || m["empty_at"] != nil {
+		t.Fatalf("laden: %v %v", m["full_at"], m["empty_at"])
+	}
+	r := 1047.0 // 17 h 27 min
+	m = flatStateAt(Values{Runtime: &r}, now)
+	if m["empty_at"] != "2026-12-05T02:38:00+01:00" || m["full_at"] != nil {
+		t.Fatalf("entladen: %v %v", m["full_at"], m["empty_at"])
+	}
+}

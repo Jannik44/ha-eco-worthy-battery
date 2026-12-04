@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0
+- Neu: „Voll um“ und „Leer um“ als Zeitpunkt-Sensoren (wie „Nächster Wecker“): relative Anzeige in Home Assistant, nutzbar als Zeit-Auslöser in Automationen. Nur das Paar zur aktuellen Richtung ist gesetzt, das andere ist „unbekannt“
+
 ## 1.1.1
 - MQTT: Ist der MQTT-Dienst beim Start nicht verfügbar, wird 2 Minuten lang erneut gefragt statt sofort auf die REST-API auszuweichen. Im REST-Betrieb wird alle 5 Minuten geprüft und automatisch zu MQTT gewechselt; per REST angelegte Zustände werden dabei entfernt (sonst erhielten die MQTT-Entitäten ein „_2“)
 - Build: `build.yaml` entfernt (vom Supervisor als veraltet gemeldet), Multi-Arch-Basisimage `ghcr.io/home-assistant/base:3.24`
