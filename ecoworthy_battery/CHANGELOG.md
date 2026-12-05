@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1
+- „Status B (unbestätigt)“ heißt jetzt „Ladegerät angeschlossen“: Das Bit ist an, solange ein Ladegerät Spannung anlegt – auch wenn das BMS das Laden gerade sperrt (entspricht „Anschluss des Ladegeräts“ in der ECO-WORTHY-App). Entitäts-ID `…_status_b` bleibt, damit der Verlauf erhalten bleibt
+
 ## 1.3.0
 - Neu (Diagnose): „Laden freigegeben“ (an/aus) – „aus“, wenn das BMS das Laden sperrt, z. B. weil eine Zelle 3,65 V erreicht hat (Fehlercode 256)
 - Neu (Diagnose): „Status B (unbestätigt)“ – ein weiteres Statusbit des BMS, Bedeutung noch unklar (Balancing aktiv oder Ladegerät erkannt?)

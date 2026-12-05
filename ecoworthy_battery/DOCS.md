@@ -25,7 +25,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_problem` – Fehlercode, 0 = alles ok (Diagnose) | |
 | `sensor.ecoworthy_<name>_cycles` – Zyklen, **unbestätigt** (Diagnose, standardmäßig deaktiviert) | |
 | `sensor.ecoworthy_<name>_charge_enabled` – Laden freigegeben (`an`/`aus`, Diagnose) | |
-| `sensor.ecoworthy_<name>_status_b` – Status B, **unbestätigt** (`an`/`aus`, Diagnose) | |
+| `sensor.ecoworthy_<name>_status_b` – Ladegerät angeschlossen (`an`/`aus`, Diagnose) | |
 
 `<name>` ist der eingestellte Name (z. B. „Akku 1“ → `akku_1`) oder, bei automatischer Suche, das Ende des Bluetooth-Namens (`ECO-WORTHY 0B_DF6A` → `df6a`).
 
@@ -70,9 +70,9 @@ Im Energie-Dashboard unter *Batteriespeicher* entweder das Pack (`sensor.ecowort
 Erreicht eine Zelle 3,65 V, sperrt das BMS das Laden: Fehlercode `256`, „Laden freigegeben“ = `aus`, Strom 0 A. Sinkt die Zelle wieder, gibt es das Laden frei – das wiederholt sich, bis die Zellen angeglichen sind. Das ist kein Defekt, sondern der Überspannungsschutz; meist liegt eine Zelle oben etwas vor den anderen (Zellendrift). Das BMS gleicht das nur oben und langsam aus.
 Bei Akkus in Reihe stoppt dabei der ganze Strang – der andere Akku bleibt dann unter 100 %. Abhilfe: Akkus einmal einzeln voll laden, Ladeschlussspannung des Ladegeräts etwas senken (z. B. 27,6–28,0 V bei 24 V).
 
-## Status B (unbestätigt)
+## Ladegerät angeschlossen
 
-Ein weiteres Statusbit des BMS (A1 `[37]`). Beobachtet: `an` beim Laden und bei einem vollen Akku mit Zellendrift nach dem Ladeschutz, `aus` in Ruhe. Es könnte „Balancing aktiv“ oder „Ladegerät erkannt“ bedeuten – der Verlauf in Home Assistant zeigt es: geht es bei gesperrtem Laden aus, sobald die Zellendrift klein ist, ist es Balancing.
+Statusbit A1 `[37]` (Entität `…_status_b`), entspricht „Anschluss des Ladegeräts“ in der ECO-WORTHY-App. `an`, solange an den Anschlüssen ein Ladegerät Spannung anlegt – auch wenn kein Strom fließt, weil das BMS das Laden gerade sperrt (Fehlercode 256). Bestätigt durch Ab- und Anklemmen des Ladegeräts. Mit „Laden freigegeben“ zusammen sieht man so, ob der Akku laden *könnte* und ob er *darf*.
 
 ## Zyklen (unbestätigt)
 
@@ -104,7 +104,7 @@ BMS „BW 02/0B“ nach [aiobmsble](https://github.com/patman15/aiobmsble) (`eco
    Das BMS ignoriert den ersten Versuch direkt nach dem Verbinden oft. Deshalb wird wiederholt (1, 1, 2, 2, 4 … s, abwechselnd mit und ohne Schreibbestätigung), bis Daten kommen.
 3. Das BMS sendet dann laufend zwei Rahmen: `[6 Byte MAC] [A1|A2] … [CRC16-Modbus LE]`
    - Die Rahmen sind im Kern Modbus-RTU-Antworten (`08 03 44` bzw. `08 03 56` ab Byte 9: Adresse 8, Funktion 03, 68/86 Datenbytes), die Register beginnen bei Byte 12.
-   - A1: Register 0 `[12]` (evtl. Zyklen), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`, Laden freigegeben `[29]`, Status B `[37]`, Strom fließt `[41]`
+   - A1: Register 0 `[12]` (evtl. Zyklen), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`, Laden freigegeben `[29]`, Ladegerät angeschlossen `[37]`, Strom fließt `[41]`
    - A2: Zellanzahl `[12]`, Zellspannungen ab `[14]` in mV, Fühleranzahl `[78]`, Temperaturen ab `[80]` signed /10 (`-1000` = unbelegt)
 4. Poll-Modus: trennen. Live-Modus: verbunden bleiben; jeder neue A1-Rahmen ist ein Messwert. Kommen 10 s lang keine gültigen Rahmen, wird neu verbunden.
 

@@ -37,7 +37,7 @@ type Values struct {
 	Problem   int     `json:"problem"`
 	// Statusbytes aus A1 (aus Mitschnitten abgeleitet, nicht dokumentiert)
 	ChargeEnabled int        `json:"charge_enabled"` // [29]: 0 = BMS sperrt das Laden
-	StatusB       int        `json:"status_b"`       // [37]: Bedeutung unklar (Balancing oder Ladegerät erkannt?)
+	StatusB       int        `json:"status_b"`       // [37]: Ladegerät angeschlossen (auch bei gesperrtem Laden)
 	Cells         []float64  `json:"cells"`
 	CellDelta     float64    `json:"cell_delta"`
 	Temps         []*float64 `json:"temps"` // nil = Fühler nicht belegt

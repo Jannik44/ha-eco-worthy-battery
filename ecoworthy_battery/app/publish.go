@@ -48,7 +48,7 @@ func sensorList(d Device, v Values) []sensorDef {
 	if d.ID != "pack" {
 		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0},
 			sensorDef{"charge_enabled", "Laden freigegeben", "", "", "", "mdi:battery-charging-wireless", "diagnostic", 0},
-			sensorDef{"status_b", "Status B (unbestätigt)", "", "", "", "mdi:help-circle-outline", "diagnostic", 0})
+			sensorDef{"status_b", "Ladegerät angeschlossen", "", "", "", "mdi:power-plug-battery", "diagnostic", 0})
 	}
 	for i := range v.Cells {
 		s = append(s, sensorDef{fmt.Sprintf("cell_%d", i+1), fmt.Sprintf("Zelle %d", i+1),
