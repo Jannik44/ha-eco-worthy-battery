@@ -33,7 +33,7 @@ type Values struct {
 	Power     float64 `json:"power"`
 	Capacity  float64 `json:"capacity"`
 	Remaining float64 `json:"remaining"`
-	Energy    float64 `json:"energy"` // kWh
+	Energy    float64 `json:"energy"` // kWh, Restkapazität × Nennspannung
 	Problem   int     `json:"problem"`
 	// Statusbytes aus A1 (aus Mitschnitten abgeleitet, nicht dokumentiert)
 	ChargeEnabled int        `json:"charge_enabled"` // [29]: 0 = BMS sperrt das Laden
@@ -53,6 +53,15 @@ type Values struct {
 	// Pack in Reihe: Restkapazität des vollsten Akkus – dessen BMS beendet das Laden
 	// für den ganzen Strang (0 = wie Remaining)
 	remainingFullest float64
+}
+
+// nominalCellVoltage ist die Nennspannung einer LiFePO4-Zelle (4 Zellen = 12,8 V).
+const nominalCellVoltage = 3.2
+
+// energyOf rechnet die Restkapazität mit der Nennspannung in kWh um. Die aktuelle
+// Spannung wäre falsch: voll geladen liegt sie bei ~14 V und täuscht ~10 % mehr vor.
+func energyOf(remainingAh float64, cells int) float64 {
+	return round(remainingAh*nominalCellVoltage*float64(cells)/1000, 2)
 }
 
 func crcModbus(data []byte) uint16 {
@@ -109,7 +118,6 @@ func decode(a1, a2 []byte) (Values, error) {
 	v.Cycles = u16(a1, 12)
 	v.Power = round(v.Voltage*v.Current, 1)
 	v.Remaining = round(v.SOC*v.Capacity/100, 1)
-	v.Energy = round(v.Remaining*v.Voltage/1000, 2)
 
 	n := u16(a2, 12)
 	if n < 1 || n > 32 || 14+2*n > 78 {
@@ -122,6 +130,7 @@ func decode(a1, a2 []byte) (Values, error) {
 		lo, hi = math.Min(lo, c), math.Max(hi, c)
 	}
 	v.CellDelta = math.Round((hi - lo) * 1000)
+	v.Energy = energyOf(v.Remaining, n)
 
 	nt := u16(a2, 78)
 	if nt > 8 || len(a2) < 80+2*nt+2 {

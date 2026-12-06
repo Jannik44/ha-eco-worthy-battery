@@ -107,3 +107,10 @@ func TestDecodeChargeProtection(t *testing.T) {
 		t.Fatalf("Laden: %+v", n)
 	}
 }
+
+// Voll geladen (~14 V) darf der Energieinhalt nicht über der Nennenergie liegen: 314 Ah × 12,8 V.
+func TestEnergyNominal(t *testing.T) {
+	if e := energyOf(314, 4); e != 4.02 {
+		t.Fatalf("Energieinhalt = %v kWh, erwartet 4,02", e)
+	}
+}

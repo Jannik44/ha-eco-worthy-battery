@@ -554,7 +554,7 @@ func simulatedValues(d Device) Values {
 	v.Temps = []*float64{&t1, &t2, nil}
 	v.Power = round(v.Voltage*v.Current, 1)
 	v.Remaining = round(v.SOC*v.Capacity/100, 1)
-	v.Energy = round(v.Remaining*v.Voltage/1000, 2)
+	v.Energy = energyOf(v.Remaining, len(v.Cells))
 	v.CellDelta = 2
 	return v
 }

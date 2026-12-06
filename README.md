@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.3.1-blue)
+![Version](https://img.shields.io/badge/version-1.3.2-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -27,7 +27,7 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | 🔌 | Current (+ = charging) | `sensor.ecoworthy_<name>_current` | A |
 | 💡 | Power | `sensor.ecoworthy_<name>_power` | W |
 | ⏳ | Remaining capacity | `sensor.ecoworthy_<name>_remaining` | Ah |
-| 🗄️ | Stored energy | `sensor.ecoworthy_<name>_energy` | kWh |
+| 🗄️ | Stored energy (remaining Ah × nominal 12.8 V) | `sensor.ecoworthy_<name>_energy` | kWh |
 | 🔄 | Status (`lädt` / `entlädt` / `Ruhe`) | `sensor.ecoworthy_<name>_state` | |
 | ⬆️ | Energy charged (total) | `sensor.ecoworthy_<name>_energy_in` | kWh |
 | ⬇️ | Energy discharged (total) | `sensor.ecoworthy_<name>_energy_out` | kWh |

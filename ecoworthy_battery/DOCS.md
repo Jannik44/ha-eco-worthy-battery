@@ -9,7 +9,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_current` – Strom (+ = Laden, − = Entladen) | A |
 | `sensor.ecoworthy_<name>_power` – Leistung | W |
 | `sensor.ecoworthy_<name>_remaining` – Restkapazität | Ah |
-| `sensor.ecoworthy_<name>_energy` – Energieinhalt | kWh |
+| `sensor.ecoworthy_<name>_energy` – Energieinhalt (Restkapazität × Nennspannung 12,8 V) | kWh |
 | `sensor.ecoworthy_<name>_state` – Status (lädt / entlädt / Ruhe) | |
 | `sensor.ecoworthy_<name>_energy_in` – Energie geladen (Zähler) | kWh |
 | `sensor.ecoworthy_<name>_energy_out` – Energie entladen (Zähler) | kWh |

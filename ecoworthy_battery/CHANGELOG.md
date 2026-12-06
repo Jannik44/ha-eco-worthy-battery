@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.2
+- „Energieinhalt“ rechnet mit der Nennspannung (3,2 V je Zelle, 12,8 V je Akku) statt mit der gemessenen Spannung. Ein voller 314-Ah-Akku zeigt jetzt 4,02 kWh statt ~4,4 kWh (bei ~14 V Ladespannung war der Wert rund 10 % zu hoch)
+
 ## 1.3.1
 - „Status B (unbestätigt)“ heißt jetzt „Ladegerät angeschlossen“: Das Bit ist an, solange ein Ladegerät Spannung anlegt – auch wenn das BMS das Laden gerade sperrt (entspricht „Anschluss des Ladegeräts“ in der ECO-WORTHY-App). Entitäts-ID `…_status_b` bleibt, damit der Verlauf erhalten bleibt
 
