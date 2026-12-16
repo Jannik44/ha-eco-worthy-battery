@@ -3,6 +3,7 @@ package main
 // Vom Add-on berechnete Werte, die das BMS nicht liefert:
 //   - Energiezähler „geladen“ / „entladen“: Integration der Leistung über die Zeit
 //   - Restladezeit / Restlaufzeit: aus Restkapazität und geglättetem Strom
+//   - Vollzyklen: entnommene Ah ÷ Nennkapazität (das BMS liefert keinen Zyklenzähler)
 
 import (
 	"encoding/json"
@@ -18,6 +19,9 @@ const (
 	currentTau = 5 * time.Minute
 	// Unterhalb dieses (geglätteten) Stroms gilt der Akku als in Ruhe: keine Restzeit
 	minCurrent = 0.5
+	// Mittlere Zellspannung beim Entladen (LiFePO4, gemessen: 4,16 kWh / 319 Ah / 4 Zellen ≈ 3,26 V).
+	// Nur für die einmalige Übernahme alter Zählerstände, die noch keine Ah enthalten.
+	migrateCellVoltage = 3.26
 )
 
 type tracker struct {
@@ -27,6 +31,8 @@ type tracker struct {
 	lastPower float64
 	inWh      float64
 	outWh     float64
+	outAh     float64 // insgesamt entnommene Ah (für die Vollzyklen)
+	migrateAh bool    // alter Zählerstand ohne Ah: beim ersten Messwert aus outWh schätzen
 	ema       float64 // geglätteter Strom in A
 	hasEMA    bool
 	lastCur   float64
@@ -68,6 +74,11 @@ func newTracker(maxGap time.Duration) *tracker { return &tracker{maxGap: maxGap}
 func (t *tracker) add(v Values, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.migrateAh && len(v.Cells) > 0 {
+		t.outAh = t.outWh / (migrateCellVoltage * float64(len(v.Cells)))
+		t.migrateAh = false
+		log.Printf("Vollzyklen: %.0f Ah entnommen (aus %.3f kWh geschätzt)", t.outAh, t.outWh/1000)
+	}
 	dt := now.Sub(t.last)
 	dAh := 0.0
 	switch {
@@ -85,6 +96,8 @@ func (t *tracker) add(v Values, now time.Time) {
 		alpha := 1 - math.Exp(-dt.Seconds()/currentTau.Seconds())
 		t.ema += alpha * (v.Current - t.ema)
 		dAh = (t.lastCur + v.Current) / 2 * dt.Hours()
+		_, outAh := integrate(t.lastCur, v.Current, dt)
+		t.outAh += outAh
 	}
 	t.rem.update(v.Remaining, v.Capacity, dAh)
 	if v.remainingFullest > 0 {
@@ -94,6 +107,7 @@ func (t *tracker) add(v Values, now time.Time) {
 }
 
 // integrate liefert die Energie (Wh) zwischen zwei Leistungswerten (Trapezregel),
+// bzw. mit Strömen statt Leistungen die Ladung (Ah),
 // aufgeteilt in geladen (P > 0) und entladen (P < 0). Bei einem Vorzeichenwechsel
 // wird am Nulldurchgang geteilt.
 func integrate(p0, p1 float64, dt time.Duration) (inWh, outWh float64) {
@@ -118,6 +132,10 @@ func (t *tracker) apply(v *Values) {
 	defer t.mu.Unlock()
 	v.EnergyIn = round(t.inWh/1000, 4)
 	v.EnergyOut = round(t.outWh/1000, 4)
+	if v.Capacity > 0 {
+		c := round(t.outAh/v.Capacity, 2)
+		v.FullCycles = &c
+	}
 	w := *v
 	if t.rem.has && t.rem.base == w.Remaining {
 		w.Remaining = t.rem.est
@@ -156,6 +174,8 @@ func remainingTimes(capAh, remAh, current float64) (charge, run *float64) {
 type savedCounter struct {
 	InWh  float64 `json:"in_wh"`
 	OutWh float64 `json:"out_wh"`
+	// fehlt bei Zählerständen vor 1.4.0 → wird aus OutWh geschätzt
+	OutAh *float64 `json:"out_ah,omitempty"`
 }
 
 // counterStore hält die Energiezähler über Neustarts hinweg (Datei in /data).
@@ -180,6 +200,11 @@ func (cs *counterStore) load() {
 	for id, t := range cs.trackers {
 		if s, ok := saved[id]; ok {
 			t.inWh, t.outWh = s.InWh, s.OutWh
+			if s.OutAh != nil {
+				t.outAh = *s.OutAh
+			} else {
+				t.migrateAh = s.OutWh > 0
+			}
 			log.Printf("Zählerstand %s: %.3f kWh geladen, %.3f kWh entladen", id, s.InWh/1000, s.OutWh/1000)
 		}
 	}
@@ -196,7 +221,12 @@ func (cs *counterStore) save() {
 	}
 	for id, t := range cs.trackers {
 		t.mu.Lock()
-		saved[id] = savedCounter{InWh: t.inWh, OutWh: t.outWh}
+		sc := savedCounter{InWh: t.inWh, OutWh: t.outWh}
+		if !t.migrateAh {
+			ah := t.outAh
+			sc.OutAh = &ah
+		}
+		saved[id] = sc
 		t.mu.Unlock()
 	}
 	data, _ := json.MarshalIndent(saved, "", "  ")

@@ -145,7 +145,7 @@ func printValues(v Values) {
 	}
 	fmt.Printf("Fehlercode:       %d\n", v.Problem)
 	if v.Cycles > 0 {
-		fmt.Printf("Zyklen (?):       %d\n", v.Cycles)
+		fmt.Printf("Register 0:       %d (kein Zyklenzähler)\n", v.Cycles)
 	}
 	if v.ChargeTime != nil {
 		fmt.Printf("Restladezeit:     %s  (voll um %s)\n", fmtMinutes(*v.ChargeTime),
@@ -416,6 +416,7 @@ func main() {
 					p.EnergyOut += v.EnergyOut
 				}
 				p.EnergyIn, p.EnergyOut = round(p.EnergyIn, 4), round(p.EnergyOut, 4)
+				p.FullCycles = packCycles(vals)
 				if logEvery == 0 || bats[0].lastLog.Equal(now) {
 					log.Printf("Akkupack: SOC %.0f %% | %.2f V | %+.0f W | %.2f kWh", p.SOC, p.Voltage, p.Power, p.Energy)
 				}

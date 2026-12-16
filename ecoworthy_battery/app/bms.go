@@ -41,12 +41,14 @@ type Values struct {
 	Cells         []float64  `json:"cells"`
 	CellDelta     float64    `json:"cell_delta"`
 	Temps         []*float64 `json:"temps"` // nil = Fühler nicht belegt
-	// Register 0 des A1-Rahmens; möglicherweise der Zyklenzähler (unbestätigt)
+	// Register 0 des A1-Rahmens. Kein Zyklenzähler: bleibt bei beiden Akkus auch nach
+	// mehreren Vollzyklen konstant 8 (wie die Modbus-Adresse des BMS im Rahmen)
 	Cycles int `json:"cycles"`
 
 	// Vom Add-on berechnet (tracker.go), nicht vom BMS geliefert
 	EnergyIn   float64  `json:"energy_in"`   // kWh insgesamt geladen
 	EnergyOut  float64  `json:"energy_out"`  // kWh insgesamt entladen
+	FullCycles *float64 `json:"full_cycles"` // entnommene Ah ÷ Nennkapazität
 	ChargeTime *float64 `json:"charge_time"` // min bis voll, nil = lädt nicht
 	Runtime    *float64 `json:"runtime"`     // min bis leer, nil = entlädt nicht
 

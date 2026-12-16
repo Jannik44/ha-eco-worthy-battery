@@ -55,3 +55,20 @@ func combine(mode string, vs []Values) Values {
 	}
 	return p
 }
+
+// packCycles: Vollzyklen des Packs als Mittel der Akkus (in Reihe fließt durch alle derselbe
+// Strom; parallel teilt er sich bei gleicher Kapazität gleichmäßig auf).
+func packCycles(vs []Values) *float64 {
+	sum := 0.0
+	for _, v := range vs {
+		if v.FullCycles == nil {
+			return nil
+		}
+		sum += *v.FullCycles
+	}
+	if len(vs) == 0 {
+		return nil
+	}
+	c := round(sum/float64(len(vs)), 2)
+	return &c
+}

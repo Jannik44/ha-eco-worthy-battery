@@ -170,3 +170,45 @@ func TestEmptyAtStable(t *testing.T) {
 		}
 	}
 }
+
+// Vollzyklen: entnommene Ah ÷ Nennkapazität; Laden zählt nicht mit.
+func TestFullCycles(t *testing.T) {
+	tr := newTracker(time.Minute)
+	t0 := time.Date(2026, 12, 11, 19, 0, 0, 0, time.UTC)
+	// 1 h laden mit 10 A, dann 2 h entladen mit 78,5 A = 157 Ah = ½ Zyklus bei 314 Ah
+	for s := 0; s <= 3600; s += 4 {
+		tr.add(Values{Current: 10, Power: 133}, t0.Add(time.Duration(s)*time.Second))
+	}
+	for s := 3604; s <= 3*3600; s += 4 {
+		tr.add(Values{Current: -78.5, Power: -1000}, t0.Add(time.Duration(s)*time.Second))
+	}
+	v := Values{Capacity: 314}
+	tr.apply(&v)
+	// Der Übergang +10 → -78,5 A in den ersten 4 s zählt anteilig: ~0,08 Ah
+	if v.FullCycles == nil || math.Abs(*v.FullCycles-0.5) > 0.005 {
+		t.Fatalf("Vollzyklen = %v", v.FullCycles)
+	}
+}
+
+// Alte Zählerstände (vor 1.4.0) ohne Ah werden beim ersten Messwert aus den kWh geschätzt.
+func TestFullCyclesMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "counters.json")
+	os.WriteFile(path, []byte(`{"df6a":{"in_wh":5853,"out_wh":8349}}`), 0o644)
+	tr := newTracker(time.Minute)
+	cs := &counterStore{path: path, trackers: map[string]*tracker{"df6a": tr}}
+	cs.load()
+	tr.add(Values{Current: 0, Cells: []float64{3.3, 3.3, 3.3, 3.3}}, time.Now())
+	v := Values{Capacity: 314}
+	tr.apply(&v)
+	// 8,349 kWh / (4 × 3,26 V) = 640 Ah ≈ 2,04 Zyklen (gemessen: 2 × ~320 Ah)
+	if v.FullCycles == nil || math.Abs(*v.FullCycles-2.04) > 0.01 {
+		t.Fatalf("Vollzyklen nach Übernahme = %v", v.FullCycles)
+	}
+	cs.save()
+	tr2 := newTracker(time.Minute)
+	cs2 := &counterStore{path: path, trackers: map[string]*tracker{"df6a": tr2}}
+	cs2.load()
+	if tr2.migrateAh || math.Abs(tr2.outAh-tr.outAh) > 1e-9 {
+		t.Fatalf("Ah nicht gespeichert: %v / %v", tr2.outAh, tr2.migrateAh)
+	}
+}

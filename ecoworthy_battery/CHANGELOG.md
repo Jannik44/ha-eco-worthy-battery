@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+- Neu: „Vollzyklen“ – das Add-on zählt die entnommenen Ah und teilt sie durch die Nennkapazität (314 Ah entnommen = 1 Zyklus, auch über viele Teilentladungen). Bisherige Zählerstände werden einmalig aus „Energie entladen“ übernommen
+- „Zyklen (unbestätigt)“ heißt jetzt „BMS-Register 0 (kein Zyklenzähler)“: Der Wert bleibt auch nach zwei vollständigen Entladungen konstant 8. Entitäts-ID `…_cycles` bleibt
+
 ## 1.3.2
 - „Energieinhalt“ rechnet mit der Nennspannung (3,2 V je Zelle, 12,8 V je Akku) statt mit der gemessenen Spannung. Ein voller 314-Ah-Akku zeigt jetzt 4,02 kWh statt ~4,4 kWh (bei ~14 V Ladespannung war der Wert rund 10 % zu hoch)
 

@@ -40,13 +40,14 @@ func sensorList(d Device, v Values) []sensorDef {
 		// vom Add-on berechnet
 		{"energy_in", "Energie geladen", "kWh", "energy", "total_increasing", "mdi:battery-arrow-up", "", 2},
 		{"energy_out", "Energie entladen", "kWh", "energy", "total_increasing", "mdi:battery-arrow-down", "", 2},
+		{"full_cycles", "Vollzyklen", "", "", "total_increasing", "mdi:battery-sync", "", 2},
 		{"charge_time", "Restladezeit", "min", "duration", "measurement", "mdi:timer-sand", "", 0},
 		{"runtime", "Restlaufzeit", "min", "duration", "measurement", "mdi:timer-sand-complete", "", 0},
 		{"full_at", "Voll um", "", "timestamp", "", "mdi:battery-clock", "", 0},
 		{"empty_at", "Leer um", "", "timestamp", "", "mdi:battery-clock-outline", "", 0},
 	}
 	if d.ID != "pack" {
-		s = append(s, sensorDef{"cycles", "Zyklen (unbestätigt)", "", "", "", "mdi:counter", "diagnostic", 0},
+		s = append(s, sensorDef{"cycles", "BMS-Register 0 (kein Zyklenzähler)", "", "", "", "mdi:counter", "diagnostic", 0},
 			sensorDef{"charge_enabled", "Laden freigegeben", "", "", "", "mdi:battery-charging-wireless", "diagnostic", 0},
 			sensorDef{"status_b", "Ladegerät angeschlossen", "", "", "", "mdi:power-plug-battery", "diagnostic", 0})
 	}
@@ -87,9 +88,12 @@ func flatStateAt(v Values, now time.Time) map[string]any {
 		"remaining": v.Remaining, "energy": v.Energy, "soh": v.SOH, "capacity": v.Capacity,
 		"cell_delta": v.CellDelta, "problem": v.Problem, "state": state(v),
 		"cycles": v.Cycles, "charge_enabled": onOff(v.ChargeEnabled), "status_b": onOff(v.StatusB),
-		"energy_in": v.EnergyIn, "energy_out": v.EnergyOut,
+		"energy_in": v.EnergyIn, "energy_out": v.EnergyOut, "full_cycles": nil,
 		// null → in HA „unbekannt“
 		"charge_time": nil, "runtime": nil, "full_at": nil, "empty_at": nil,
+	}
+	if v.FullCycles != nil {
+		m["full_cycles"] = *v.FullCycles
 	}
 	if v.ChargeTime != nil {
 		m["charge_time"] = *v.ChargeTime

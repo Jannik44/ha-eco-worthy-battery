@@ -13,6 +13,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_state` – Status (lädt / entlädt / Ruhe) | |
 | `sensor.ecoworthy_<name>_energy_in` – Energie geladen (Zähler) | kWh |
 | `sensor.ecoworthy_<name>_energy_out` – Energie entladen (Zähler) | kWh |
+| `sensor.ecoworthy_<name>_full_cycles` – Vollzyklen (entnommene Ah ÷ Nennkapazität) | |
 | `sensor.ecoworthy_<name>_charge_time` – Restladezeit (nur beim Laden) | min |
 | `sensor.ecoworthy_<name>_runtime` – Restlaufzeit (nur beim Entladen) | min |
 | `sensor.ecoworthy_<name>_full_at` – Voll um (Zeitpunkt, nur beim Laden) | |
@@ -23,7 +24,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_soh` – Gesundheit (Diagnose) | % |
 | `sensor.ecoworthy_<name>_capacity` – Nennkapazität (Diagnose) | Ah |
 | `sensor.ecoworthy_<name>_problem` – Fehlercode, 0 = alles ok (Diagnose) | |
-| `sensor.ecoworthy_<name>_cycles` – Zyklen, **unbestätigt** (Diagnose, standardmäßig deaktiviert) | |
+| `sensor.ecoworthy_<name>_cycles` – BMS-Register 0, **kein** Zyklenzähler (Diagnose, standardmäßig deaktiviert) | |
 | `sensor.ecoworthy_<name>_charge_enabled` – Laden freigegeben (`an`/`aus`, Diagnose) | |
 | `sensor.ecoworthy_<name>_status_b` – Ladegerät angeschlossen (`an`/`aus`, Diagnose) | |
 
@@ -74,9 +75,19 @@ Bei Akkus in Reihe stoppt dabei der ganze Strang – der andere Akku bleibt dann
 
 Statusbit A1 `[37]` (Entität `…_status_b`), entspricht „Anschluss des Ladegeräts“ in der ECO-WORTHY-App. `an`, solange an den Anschlüssen ein Ladegerät Spannung anlegt – auch wenn kein Strom fließt, weil das BMS das Laden gerade sperrt (Fehlercode 256). Bestätigt durch Ab- und Anklemmen des Ladegeräts. Mit „Laden freigegeben“ zusammen sieht man so, ob der Akku laden *könnte* und ob er *darf*.
 
-## Zyklen (unbestätigt)
+## Vollzyklen
 
-Register 0 des A1-Rahmens könnte der Zyklenzähler sein – bei neuen Akkus steht er auf 8. Es ist aber nicht belegt (der Wert taucht auch im Rahmenkopf auf). Der Sensor ist deshalb standardmäßig deaktiviert und lässt sich unter *Gerät → Sensoren* einschalten. Steigt er nach etwa einem Vollzyklus (≈ 4 kWh durch einen 314-Ah-Akku, siehe „Energie geladen“), ist es der Zähler.
+Das BMS liefert keinen Zyklenzähler. Das Add-on zählt deshalb selbst: Es rechnet den Entladestrom über die Zeit auf und teilt die entnommenen Ah durch die Nennkapazität. 314 Ah entnommen = 1 Vollzyklus, egal ob am Stück oder in vielen Teilentladungen. Laden zählt nicht mit. Der Stand wird mit den Energiezählern in `/data/counters.json` gespeichert. Beim Pack ist es das Mittel der Akkus.
+
+Zählerstände von vor 1.4.0 enthalten noch keine Ah. Sie werden einmalig aus „Energie entladen“ geschätzt (÷ 3,26 V mittlere Zellspannung beim Entladen, gemessen an zwei Volltests).
+
+Gezählt wird erst ab Installation des Add-ons; Zyklen davor kennt es nicht.
+
+### BMS-Register 0 ist kein Zyklenzähler
+
+Register 0 des A1-Rahmens wurde anfangs für den Zyklenzähler gehalten. Es steht aber bei beiden Akkus konstant auf 8, auch nach zwei vollständigen Entladungen (je ~320 Ah) – wie die Modbus-Adresse des BMS im Rahmenkopf. Der Sensor heißt deshalb „BMS-Register 0 (kein Zyklenzähler)“ und bleibt standardmäßig deaktiviert; die Entitäts-ID `…_cycles` bleibt erhalten.
+
+Versucht wurde auch, das BMS über das Bluetooth-Modul (BW02) direkt per Modbus abzufragen (Funktion 03 an Adresse 1 und 8, Register 0x1000–0x2000): Das Modul reicht Leseanfragen nicht durch, es kommen nur die üblichen A1/A2-Rahmen.
 
 ## Optionen
 
@@ -104,7 +115,7 @@ BMS „BW 02/0B“ nach [aiobmsble](https://github.com/patman15/aiobmsble) (`eco
    Das BMS ignoriert den ersten Versuch direkt nach dem Verbinden oft. Deshalb wird wiederholt (1, 1, 2, 2, 4 … s, abwechselnd mit und ohne Schreibbestätigung), bis Daten kommen.
 3. Das BMS sendet dann laufend zwei Rahmen: `[6 Byte MAC] [A1|A2] … [CRC16-Modbus LE]`
    - Die Rahmen sind im Kern Modbus-RTU-Antworten (`08 03 44` bzw. `08 03 56` ab Byte 9: Adresse 8, Funktion 03, 68/86 Datenbytes), die Register beginnen bei Byte 12.
-   - A1: Register 0 `[12]` (evtl. Zyklen), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`, Laden freigegeben `[29]`, Ladegerät angeschlossen `[37]`, Strom fließt `[41]`
+   - A1: Register 0 `[12]` (konstant 8, kein Zyklenzähler), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`, Laden freigegeben `[29]`, Ladegerät angeschlossen `[37]`, Strom fließt `[41]`
    - A2: Zellanzahl `[12]`, Zellspannungen ab `[14]` in mV, Fühleranzahl `[78]`, Temperaturen ab `[80]` signed /10 (`-1000` = unbelegt)
 4. Poll-Modus: trennen. Live-Modus: verbunden bleiben; jeder neue A1-Rahmen ist ein Messwert. Kommen 10 s lang keine gültigen Rahmen, wird neu verbunden.
 
