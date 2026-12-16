@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.4.1-blue)
+![Version](https://img.shields.io/badge/version-1.4.2-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -31,7 +31,7 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | 🔄 | Status (`lädt` / `entlädt` / `Ruhe`) | `sensor.ecoworthy_<name>_state` | |
 | ⬆️ | Energy charged (total) | `sensor.ecoworthy_<name>_energy_in` | kWh |
 | ⬇️ | Energy discharged (total) | `sensor.ecoworthy_<name>_energy_out` | kWh |
-| 🔄 | Full cycles (discharged Ah ÷ full capacity) | `sensor.ecoworthy_<name>_full_cycles` | |
+| 🔄 | Full cycles (each discharged Ah ÷ full capacity at that time) | `sensor.ecoworthy_<name>_full_cycles` | |
 | ⏱️ | Time until full *(unknown when not charging)* | `sensor.ecoworthy_<name>_charge_time` | min |
 | ⌛ | Time until empty *(unknown when not discharging)* | `sensor.ecoworthy_<name>_runtime` | min |
 | 🔋 | Full at *(timestamp, unknown when not charging)* | `sensor.ecoworthy_<name>_full_at` | |

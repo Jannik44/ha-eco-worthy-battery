@@ -77,9 +77,9 @@ Statusbit A1 `[37]` (Entität `…_status_b`), entspricht „Anschluss des Ladeg
 
 ## Vollzyklen
 
-Das BMS liefert keinen Zyklenzähler. Das Add-on zählt deshalb selbst: Es rechnet den Entladestrom über die Zeit auf und teilt die entnommenen Ah durch die volle Kapazität laut BMS. Eine komplette Akkuladung entnommen = 1 Vollzyklus, egal ob am Stück oder in vielen Teilentladungen. Laden zählt nicht mit. Der Stand wird mit den Energiezählern in `/data/counters.json` gespeichert. Beim Pack ist es das Mittel der Akkus.
+Das BMS liefert keinen Zyklenzähler. Das Add-on zählt deshalb selbst: Es rechnet den Entladestrom über die Zeit auf und teilt jede entnommene Ah durch die volle Kapazität, die das BMS **in diesem Moment** meldet. Eine komplette Akkuladung entnommen = 1 Vollzyklus, egal ob am Stück oder in vielen Teilentladungen. Ändert das BMS seine Kapazität (Kalibrierung, später Alterung), gilt der neue Wert nur für die folgenden Entladungen: Der Zähler springt nicht und sinkt nie, und ein gealterter Akku sammelt pro entnommener Ah etwas schneller Zyklen. Laden zählt nicht mit. Der Stand wird mit den Energiezählern in `/data/counters.json` gespeichert. Beim Pack ist es das Mittel der Akkus.
 
-Zählerstände von vor 1.4.0 enthalten noch keine Ah. Sie werden einmalig aus „Energie entladen“ geschätzt (÷ 3,26 V mittlere Zellspannung beim Entladen, gemessen an zwei Volltests).
+Zählerstände von vor 1.4.0 enthalten noch keine Ah. Sie werden einmalig aus „Energie entladen“ geschätzt (÷ 3,26 V mittlere Zellspannung beim Entladen, gemessen an zwei Volltests). Zählerstände von vor 1.4.2 enthalten noch keine Zyklen; sie werden einmalig aus den entnommenen Ah und der aktuellen Kapazität übernommen.
 
 Gezählt wird erst ab Installation des Add-ons; Zyklen davor kennt es nicht.
 

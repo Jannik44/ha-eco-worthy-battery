@@ -177,12 +177,12 @@ func TestFullCycles(t *testing.T) {
 	t0 := time.Date(2026, 12, 11, 19, 0, 0, 0, time.UTC)
 	// 1 h laden mit 10 A, dann 2 h entladen mit 78,5 A = 157 Ah = ½ Zyklus bei 314 Ah
 	for s := 0; s <= 3600; s += 4 {
-		tr.add(Values{Current: 10, Power: 133}, t0.Add(time.Duration(s)*time.Second))
+		tr.add(Values{Current: 10, Power: 133, Capacity: 314}, t0.Add(time.Duration(s)*time.Second))
 	}
 	for s := 3604; s <= 3*3600; s += 4 {
-		tr.add(Values{Current: -78.5, Power: -1000}, t0.Add(time.Duration(s)*time.Second))
+		tr.add(Values{Current: -78.5, Power: -1000, Capacity: 314}, t0.Add(time.Duration(s)*time.Second))
 	}
-	v := Values{Capacity: 314}
+	v := Values{}
 	tr.apply(&v)
 	// Der Übergang +10 → -78,5 A in den ersten 4 s zählt anteilig: ~0,08 Ah
 	if v.FullCycles == nil || math.Abs(*v.FullCycles-0.5) > 0.005 {
@@ -197,7 +197,7 @@ func TestFullCyclesMigration(t *testing.T) {
 	tr := newTracker(time.Minute)
 	cs := &counterStore{path: path, trackers: map[string]*tracker{"df6a": tr}}
 	cs.load()
-	tr.add(Values{Current: 0, Cells: []float64{3.3, 3.3, 3.3, 3.3}}, time.Now())
+	tr.add(Values{Current: 0, Capacity: 314, Cells: []float64{3.3, 3.3, 3.3, 3.3}}, time.Now())
 	v := Values{Capacity: 314}
 	tr.apply(&v)
 	// 8,349 kWh / (4 × 3,26 V) = 640 Ah ≈ 2,04 Zyklen (gemessen: 2 × ~320 Ah)
@@ -208,7 +208,28 @@ func TestFullCyclesMigration(t *testing.T) {
 	tr2 := newTracker(time.Minute)
 	cs2 := &counterStore{path: path, trackers: map[string]*tracker{"df6a": tr2}}
 	cs2.load()
-	if tr2.migrateAh || math.Abs(tr2.outAh-tr.outAh) > 1e-9 {
+	if tr2.migrateAh || tr2.migrateCy || math.Abs(tr2.outAh-tr.outAh) > 1e-9 || math.Abs(tr2.cycles-tr.cycles) > 1e-9 {
 		t.Fatalf("Ah nicht gespeichert: %v / %v", tr2.outAh, tr2.migrateAh)
+	}
+}
+
+// Ändert das BMS seine Kapazität (Kalibrierung, Alterung), zählt nur die Zukunft mit dem
+// neuen Wert – der Zähler springt nicht und sinkt nie.
+func TestFullCyclesCapacityChange(t *testing.T) {
+	tr := newTracker(time.Minute)
+	t0 := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	add := func(from, to time.Duration, capAh float64) {
+		for s := from; s <= to; s += 4 * time.Second {
+			tr.add(Values{Current: -31.4, Power: -400, Capacity: capAh}, t0.Add(s))
+		}
+	}
+	add(0, 10*time.Hour, 314) // 314 Ah bei 314 Ah = 1 Zyklus
+	v := Values{}
+	tr.apply(&v)
+	before := *v.FullCycles
+	add(10*time.Hour+4*time.Second, 20*time.Hour, 157) // gealtert: 314 Ah bei 157 Ah = 2 Zyklen
+	tr.apply(&v)
+	if math.Abs(before-1) > 0.01 || math.Abs(*v.FullCycles-3) > 0.01 {
+		t.Fatalf("Vollzyklen = %v → %v, erwartet 1 → 3", before, *v.FullCycles)
 	}
 }

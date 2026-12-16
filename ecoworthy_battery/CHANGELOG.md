@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.2
+- Vollzyklen werden laufend mit der jeweils gültigen Kapazität aufaddiert statt alle entnommenen Ah durch die aktuelle Kapazität zu teilen. Ändert das BMS seine Kapazität (Kalibrierung, Alterung), springt der Zähler nicht mehr nachträglich und sinkt nie – sonst hielte Home Assistant das für einen Zähler-Reset
+
 ## 1.4.1
 - „Nennkapazität“ heißt jetzt „Volle Kapazität (BMS)“: Das BMS lernt die tatsächliche Kapazität nach einer kompletten Entladung und anschließendem Vollladen (DF6A: 314 → 332,29 Ah). Ladestand, Energieinhalt und Vollzyklen rechnen mit diesem Wert. Entitäts-ID `…_capacity` bleibt
 
