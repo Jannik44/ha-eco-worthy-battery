@@ -48,7 +48,7 @@ type Values struct {
 	// Vom Add-on berechnet (tracker.go), nicht vom BMS geliefert
 	EnergyIn   float64  `json:"energy_in"`   // kWh insgesamt geladen
 	EnergyOut  float64  `json:"energy_out"`  // kWh insgesamt entladen
-	FullCycles *float64 `json:"full_cycles"` // entnommene Ah ÷ Nennkapazität
+	FullCycles *float64 `json:"full_cycles"` // entnommene Ah ÷ volle Kapazität laut BMS
 	ChargeTime *float64 `json:"charge_time"` // min bis voll, nil = lädt nicht
 	Runtime    *float64 `json:"runtime"`     // min bis leer, nil = entlädt nicht
 

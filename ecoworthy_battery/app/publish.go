@@ -34,7 +34,7 @@ func sensorList(d Device, v Values) []sensorDef {
 		{"remaining", "Restkapazität", "Ah", "", "measurement", "mdi:battery-clock", "", 0},
 		{"energy", "Energieinhalt", "kWh", "energy_storage", "measurement", "", "", 2},
 		{"soh", "Gesundheit (SOH)", "%", "", "measurement", "mdi:heart-pulse", "diagnostic", 0},
-		{"capacity", "Nennkapazität", "Ah", "", "", "mdi:battery-high", "diagnostic", 0},
+		{"capacity", "Volle Kapazität (BMS)", "Ah", "", "", "mdi:battery-high", "diagnostic", 0},
 		{"cell_delta", "Zellendrift", "mV", "voltage", "measurement", "mdi:scale-unbalanced", "", 0},
 		{"problem", "Fehlercode", "", "", "", "mdi:alert-circle-outline", "diagnostic", 0},
 		// vom Add-on berechnet

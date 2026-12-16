@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.1
+- „Nennkapazität“ heißt jetzt „Volle Kapazität (BMS)“: Das BMS lernt die tatsächliche Kapazität nach einer kompletten Entladung und anschließendem Vollladen (DF6A: 314 → 332,29 Ah). Ladestand, Energieinhalt und Vollzyklen rechnen mit diesem Wert. Entitäts-ID `…_capacity` bleibt
+
 ## 1.4.0
 - Neu: „Vollzyklen“ – das Add-on zählt die entnommenen Ah und teilt sie durch die Nennkapazität (314 Ah entnommen = 1 Zyklus, auch über viele Teilentladungen). Bisherige Zählerstände werden einmalig aus „Energie entladen“ übernommen
 - „Zyklen (unbestätigt)“ heißt jetzt „BMS-Register 0 (kein Zyklenzähler)“: Der Wert bleibt auch nach zwei vollständigen Entladungen konstant 8. Entitäts-ID `…_cycles` bleibt

@@ -13,7 +13,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_state` – Status (lädt / entlädt / Ruhe) | |
 | `sensor.ecoworthy_<name>_energy_in` – Energie geladen (Zähler) | kWh |
 | `sensor.ecoworthy_<name>_energy_out` – Energie entladen (Zähler) | kWh |
-| `sensor.ecoworthy_<name>_full_cycles` – Vollzyklen (entnommene Ah ÷ Nennkapazität) | |
+| `sensor.ecoworthy_<name>_full_cycles` – Vollzyklen (entnommene Ah ÷ volle Kapazität) | |
 | `sensor.ecoworthy_<name>_charge_time` – Restladezeit (nur beim Laden) | min |
 | `sensor.ecoworthy_<name>_runtime` – Restlaufzeit (nur beim Entladen) | min |
 | `sensor.ecoworthy_<name>_full_at` – Voll um (Zeitpunkt, nur beim Laden) | |
@@ -22,7 +22,7 @@ Liest ECO-WORTHY LiFePO4-Akkus mit Bluetooth-BMS („BW 02/0B“, Bluetooth-Name
 | `sensor.ecoworthy_<name>_cell_delta` – Zellendrift (höchste − niedrigste Zelle) | mV |
 | `sensor.ecoworthy_<name>_temp_1` … – Temperaturen (unbelegte Fühler entfallen) | °C |
 | `sensor.ecoworthy_<name>_soh` – Gesundheit (Diagnose) | % |
-| `sensor.ecoworthy_<name>_capacity` – Nennkapazität (Diagnose) | Ah |
+| `sensor.ecoworthy_<name>_capacity` – Volle Kapazität, vom BMS ermittelt (Diagnose) | Ah |
 | `sensor.ecoworthy_<name>_problem` – Fehlercode, 0 = alles ok (Diagnose) | |
 | `sensor.ecoworthy_<name>_cycles` – BMS-Register 0, **kein** Zyklenzähler (Diagnose, standardmäßig deaktiviert) | |
 | `sensor.ecoworthy_<name>_charge_enabled` – Laden freigegeben (`an`/`aus`, Diagnose) | |
@@ -57,7 +57,7 @@ Im Energie-Dashboard unter *Batteriespeicher* entweder das Pack (`sensor.ecowort
 
 ## Restladezeit und Restlaufzeit
 
-- Restladezeit = (Nennkapazität − Restkapazität) ÷ Strom, Restlaufzeit = Restkapazität ÷ Strom, jeweils in Minuten.
+- Restladezeit = (volle Kapazität − Restkapazität) ÷ Strom, Restlaufzeit = Restkapazität ÷ Strom, jeweils in Minuten.
 - Der Strom wird dafür über 5 Minuten geglättet (exponentiell), damit Lastspitzen die Zeit nicht springen lassen. Nach dem Start des Add-ons ist der Wert daher erst nach einigen Minuten stabil.
 - Das BMS meldet den SOC nur in ganzen Prozent (bei 314 Ah = 3,14 Ah pro Stufe). Zwischen den Stufen zählt das Add-on den gemessenen Strom mit und richtet sich bei jedem Stufenwechsel neu aus – sonst würde „Voll um“ minütlich weiterlaufen und alle paar Minuten zurückspringen.
 - „Voll um“ / „Leer um“ sind dieselben Werte als Zeitpunkt (auf volle Minuten gerundet). Home Assistant zeigt sie relativ an („in 7 Stunden“), in Automationen funktionieren sie als Zeit-Auslöser (`trigger: time` mit `at: entity_id: …`, optional mit `offset`).
@@ -77,11 +77,15 @@ Statusbit A1 `[37]` (Entität `…_status_b`), entspricht „Anschluss des Ladeg
 
 ## Vollzyklen
 
-Das BMS liefert keinen Zyklenzähler. Das Add-on zählt deshalb selbst: Es rechnet den Entladestrom über die Zeit auf und teilt die entnommenen Ah durch die Nennkapazität. 314 Ah entnommen = 1 Vollzyklus, egal ob am Stück oder in vielen Teilentladungen. Laden zählt nicht mit. Der Stand wird mit den Energiezählern in `/data/counters.json` gespeichert. Beim Pack ist es das Mittel der Akkus.
+Das BMS liefert keinen Zyklenzähler. Das Add-on zählt deshalb selbst: Es rechnet den Entladestrom über die Zeit auf und teilt die entnommenen Ah durch die volle Kapazität laut BMS. Eine komplette Akkuladung entnommen = 1 Vollzyklus, egal ob am Stück oder in vielen Teilentladungen. Laden zählt nicht mit. Der Stand wird mit den Energiezählern in `/data/counters.json` gespeichert. Beim Pack ist es das Mittel der Akkus.
 
 Zählerstände von vor 1.4.0 enthalten noch keine Ah. Sie werden einmalig aus „Energie entladen“ geschätzt (÷ 3,26 V mittlere Zellspannung beim Entladen, gemessen an zwei Volltests).
 
 Gezählt wird erst ab Installation des Add-ons; Zyklen davor kennt es nicht.
+
+### Volle Kapazität und Kalibrierung
+
+Der Kapazitätswert des BMS ist nicht fest. Neue Akkus melden die Nennkapazität (314 Ah). Nach einer kompletten Entladung bis zur Unterspannungsabschaltung und anschließendem Vollladen übernimmt das BMS die tatsächlich gemessene Kapazität (bei DF6A: 332,29 Ah, Dezember 2026). Danach rechnet es Ladestand und Restkapazität mit diesem Wert. Vor dieser Kalibrierung kann der Ladestand gegen Ende der Entladung deutlich danebenliegen (beobachtet: Sprung von 24 % auf 56 %, Abschaltung bei angezeigten 32 %).
 
 ### BMS-Register 0 ist kein Zyklenzähler
 
@@ -115,7 +119,7 @@ BMS „BW 02/0B“ nach [aiobmsble](https://github.com/patman15/aiobmsble) (`eco
    Das BMS ignoriert den ersten Versuch direkt nach dem Verbinden oft. Deshalb wird wiederholt (1, 1, 2, 2, 4 … s, abwechselnd mit und ohne Schreibbestätigung), bis Daten kommen.
 3. Das BMS sendet dann laufend zwei Rahmen: `[6 Byte MAC] [A1|A2] … [CRC16-Modbus LE]`
    - Die Rahmen sind im Kern Modbus-RTU-Antworten (`08 03 44` bzw. `08 03 56` ab Byte 9: Adresse 8, Funktion 03, 68/86 Datenbytes), die Register beginnen bei Byte 12.
-   - A1: Register 0 `[12]` (konstant 8, kein Zyklenzähler), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, Nennkapazität `[24]` /100, Fehlercode `[49]`, Laden freigegeben `[29]`, Ladegerät angeschlossen `[37]`, Strom fließt `[41]`
+   - A1: Register 0 `[12]` (konstant 8, kein Zyklenzähler), SOC `[14]`, SOH `[16]`, Spannung `[18]` /100, Strom `[20]` signed /10, volle Kapazität `[24]` /100 (vom BMS gelernt), Fehlercode `[49]`, Laden freigegeben `[29]`, Ladegerät angeschlossen `[37]`, Strom fließt `[41]`
    - A2: Zellanzahl `[12]`, Zellspannungen ab `[14]` in mV, Fühleranzahl `[78]`, Temperaturen ab `[80]` signed /10 (`-1000` = unbelegt)
 4. Poll-Modus: trennen. Live-Modus: verbunden bleiben; jeder neue A1-Rahmen ist ein Messwert. Kommen 10 s lang keine gültigen Rahmen, wird neu verbunden.
 

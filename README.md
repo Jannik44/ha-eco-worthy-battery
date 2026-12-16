@@ -4,7 +4,7 @@
 
 **State of charge, voltage, current, cell voltages and temperatures of your ECO-WORTHY LiFePO4 batteries – via Bluetooth, right in Home Assistant.**
 
-![Version](https://img.shields.io/badge/version-1.4.0-blue)
+![Version](https://img.shields.io/badge/version-1.4.1-blue)
 ![Architectures](https://img.shields.io/badge/arch-aarch64%20%7C%20amd64-informational)
 ![Go](https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white)
 ![Bluetooth LE](https://img.shields.io/badge/Bluetooth-LE-0082FC?logo=bluetooth&logoColor=white)
@@ -31,7 +31,7 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | 🔄 | Status (`lädt` / `entlädt` / `Ruhe`) | `sensor.ecoworthy_<name>_state` | |
 | ⬆️ | Energy charged (total) | `sensor.ecoworthy_<name>_energy_in` | kWh |
 | ⬇️ | Energy discharged (total) | `sensor.ecoworthy_<name>_energy_out` | kWh |
-| 🔄 | Full cycles (discharged Ah ÷ rated capacity) | `sensor.ecoworthy_<name>_full_cycles` | |
+| 🔄 | Full cycles (discharged Ah ÷ full capacity) | `sensor.ecoworthy_<name>_full_cycles` | |
 | ⏱️ | Time until full *(unknown when not charging)* | `sensor.ecoworthy_<name>_charge_time` | min |
 | ⌛ | Time until empty *(unknown when not discharging)* | `sensor.ecoworthy_<name>_runtime` | min |
 | 🔋 | Full at *(timestamp, unknown when not charging)* | `sensor.ecoworthy_<name>_full_at` | |
@@ -40,7 +40,7 @@ One device per battery – `<name>` is the configured name (e.g. `akku_1`) or th
 | ⚖️ | Cell drift (max − min) | `sensor.ecoworthy_<name>_cell_delta` | mV |
 | 🌡️ | Temperature 1…n | `sensor.ecoworthy_<name>_temp_1` … | °C |
 | ❤️ | State of health *(diagnostic)* | `sensor.ecoworthy_<name>_soh` | % |
-| 📦 | Design capacity *(diagnostic)* | `sensor.ecoworthy_<name>_capacity` | Ah |
+| 📦 | Full capacity, learned by the BMS *(diagnostic)* | `sensor.ecoworthy_<name>_capacity` | Ah |
 | ⚠️ | Error code *(diagnostic, 0 = OK)* | `sensor.ecoworthy_<name>_problem` | |
 | 🔁 | BMS register 0, not a cycle counter *(diagnostic, disabled by default)* | `sensor.ecoworthy_<name>_cycles` | |
 | 🔒 | Charging enabled (`an` / `aus`) *(diagnostic)* | `sensor.ecoworthy_<name>_charge_enabled` | |
